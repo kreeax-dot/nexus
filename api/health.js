@@ -188,8 +188,14 @@ export default async function handler(req, res) {
     sleepEnd: sleep?.end ?? (body.sleepEnd || null),
     steps: num(body.steps),
     restingHr: num(body.restingHr),
-    // Le brut, toujours. Tronqué pour ne pas gonfler le document.
-    raw: typeof body.sleepRaw === "string" ? body.sleepRaw.slice(0, 4000) : null,
+    // Le brut, toujours. La limite était à 4 000 caractères ; un iPhone
+    // renvoie en réalité près de 300 échantillons pour une seule nuit (la
+    // montre découpe le sommeil en stades de quelques minutes), soit une
+    // vingtaine de milliers de caractères. Coupée à 4 000, la nuit perdait
+    // sa fin — et c'est justement la fin qui porte l'heure de réveil.
+    // 60 000 laisse de la marge et reste très loin du maximum d'un document
+    // Firestore (1 Mo), même avec une année de nuits dans le même document.
+    raw: typeof body.sleepRaw === "string" ? body.sleepRaw.slice(0, 60000) : null,
   };
 
   // Rien de chiffré compris. Deux cas très différents :
