@@ -281,6 +281,46 @@ La corbeille (`removeHabit`) est définitive et retire aussi les cases cochées
 de cette habitude dans tout l'historique — sinon elles s'accumulent dans la
 base sans que plus rien ne les lise.
 
+## Le jardin (onglet « Jardin »)
+
+Cinq plantes, une par domaine (`CATS`), qui poussent quand on tient et qui
+fanent quand on lâche. Tout est recalculé à l'affichage : **rien n'est
+stocké**, donc rien à migrer et rien à réparer si la règle change.
+
+La règle, par domaine et par jour suivi : **≥ 60 % → +1**, **25–60 % → 0**,
+**< 25 % → −3**. Le −3 est la demande de Nour mot pour mot (« si je me rate
+une fois, je dois rattraper trois fois »). Paliers à 0/3/8/15/24/34, plafond
+à 40.
+
+Quatre décisions à ne pas défaire :
+
+- **Un jour non suivi ne compte pas.** Un jour sans une seule case cochée et
+  sans note du soir est neutre. Mesuré sur les vraies données : soixante-huit
+  jours d'affilée en octobre-novembre 2026 sans ouvrir l'application. Les
+  compter comme des échecs rendait le jardin mort au premier affichage, donc
+  inutile. Rien n'est gagné à sauter un jour — la plante ne pousse pas non
+  plus.
+- **Le jour actif n'est jugé qu'à moitié.** Seul le bonus s'applique tant
+  qu'il n'est pas clos : franchir 60 % fait pousser tout de suite, une
+  journée encore vide ne fane pas à neuf heures du matin.
+- **Un domaine sans habitude active aujourd'hui est en jachère**, jamais une
+  plante morte — et on y affiche en transparence le palier qu'il avait
+  atteint. Mettre ses routines de sport en pause ne doit rien détruire :
+  c'est déjà vrai pour le score (`activeRanges`), ça doit l'être ici.
+- **Les seuils ont été calés sur les vraies données**, pas choisis au doigt
+  mouillé (`scripts/backup.mjs` puis rejeu hors ligne). Les relever rendrait
+  le jardin inatteignable, les baisser le rendrait gratuit. Au 6 décembre
+  2026 : Spiritual 34/40 (Fleur), Sport en jachère après être monté à 38,
+  Health 1 (record 24), Discipline 0 (record 9), Business libre.
+
+Le ciel suit la **moyenne des sept derniers jours** (jour actif compris, donc
+il s'éclaircit à mesure qu'on coche) : c'est ce que Nour a demandé, et c'est
+la bonne échelle — une journée ratée ne doit pas effacer une semaine gagnée.
+
+La barre d'onglets est passée à **six pastilles** et c'est sa limite :
+6×52 + 5×6 + 2×12 = 366 px, soit la largeur d'un iPhone mini. Une septième
+destination demandera autre chose.
+
 ## Pièges connus
 
 - **`useFS` écrit SANS `{ merge: true }`, et c'est voulu.** Firestore fusionne

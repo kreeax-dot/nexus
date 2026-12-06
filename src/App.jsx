@@ -244,6 +244,7 @@ const ICONS = {
   dumbbell: <><path d="M6.5 6.5L17.5 17.5"/><path d="M21 21l-1-1M3 3l1 1"/><path d="M18 22l4-4"/><path d="M2 6l4-4"/><path d="M3 10l7-7 4 4-7 7-4-4z"/><path d="M14 21l7-7-4-4-7 7 4 4z"/></>,
   mic: <><path d="M12 1a3 3 0 0 0-3 3v8a3 3 0 0 0 6 0V4a3 3 0 0 0-3-3z"/><path d="M19 10v2a7 7 0 0 1-14 0v-2"/><line x1="12" y1="19" x2="12" y2="23"/><line x1="8" y1="23" x2="16" y2="23"/></>,
   send: <><line x1="22" y1="2" x2="11" y2="13"/><polygon points="22 2 15 22 11 13 2 9 22 2"/></>,
+  sprout: <><path d="M12 21V11"/><path d="M12 11C12 11 11 4 4 4c0 6 5 7 8 7z"/><path d="M12 13c0 0 .6-5 6-5 0 4.6-3.6 5-6 5z"/></>,
   sortDesc: <><line x1="11" y1="5" x2="20" y2="5"/><line x1="11" y1="12" x2="17" y2="12"/><line x1="11" y1="19" x2="14" y2="19"/><polyline points="3 8 6 5 9 8"/><line x1="6" y1="5" x2="6" y2="19"/></>,
 };
 
@@ -737,6 +738,7 @@ const Logo = ({size=32, tile=false}) => {
 const TABS = [
   {id:"today",   icon:"sun",          l:"Jour"},
   {id:"tasks",   icon:"listCheck",    l:"Tâches"},
+  {id:"jardin",  icon:"sprout",       l:"Jardin"},
   {id:"soir",    icon:"moon",         l:"Soir"},
   {id:"analyse", icon:"bar",          l:"Analyse"},
   {id:"me",      icon:"user",         l:"Moi"},
@@ -1090,6 +1092,7 @@ export default function App() {
           ) : null}
           {tab==="today"   && <TodayTab {...shared}/>}
           {tab==="tasks"   && <TasksTab {...shared}/>}
+          {tab==="jardin"  && <GardenTab {...shared}/>}
           {tab==="soir"    && <EveningTab key={activeDayKey} {...shared}/>}
           {tab==="analyse" && <AnalyseTab {...shared}/>}
           {tab==="me"      && <MeTab {...shared}/>}
@@ -1458,6 +1461,109 @@ export default function App() {
         .cat-jauge{height:5px;border-radius:99px;background:${C.border};overflow:hidden;margin-top:2px}
         @media (min-width:700px){ .cat-grid{grid-template-columns:repeat(3,1fr)} }
 
+        /* ── LE JARDIN ─────────────────────────────────────────────────────
+           Le ciel occupe le haut de la page comme le héros occupe celui de
+           l'accueil : même marge négative, même bord à bord. Il se fond au
+           noir à sa base pour qu'aucune ligne ne sépare le ciel de la terre.
+           Le dégradé de fond double le SVG : si le SVG met un temps à peindre,
+           le haut de la page n'est jamais un rectangle vide. */
+        .ciel{
+          position:relative;overflow:hidden;
+          margin:calc(-1 * var(--top)) -16px 14px;
+          height:calc(var(--top) + 178px);
+          background:radial-gradient(120% 90% at 76% 18%, #14121A 0%, #0B0A0E 58%, ${C.bg} 100%);
+        }
+        @media (min-width:520px){ .ciel{margin:calc(-1 * var(--top)) -22px 14px} }
+        @media (min-width:980px){ .ciel{margin:calc(-1 * var(--top)) -32px 16px; height:calc(var(--top) + 196px)} }
+        .ciel-svg{position:absolute;inset:0;width:100%;height:100%;display:block}
+        /* Le fondu au noir : sans lui la colline se termine par une arête
+           nette contre la page, et le ciel a l'air collé par-dessus. */
+        .ciel::after{
+          content:"";position:absolute;left:0;right:0;bottom:0;height:70px;
+          background:linear-gradient(180deg, rgba(8,8,10,0), ${C.bg});pointer-events:none;
+        }
+        .ciel-texte{position:absolute;left:0;right:0;bottom:12px;z-index:2;text-align:center;padding:0 18px}
+        .ciel-nom{font-size:17px;font-weight:700;letter-spacing:-.3px;color:${C.text}}
+        .ciel-sous{font-size:12px;font-weight:600;color:${C.text3};margin-top:3px}
+        .ciel-pluie{animation:pluie 1.1s linear infinite}
+        @keyframes pluie{from{transform:translate(0,0)}to{transform:translate(-5px,15px)}}
+
+        /* La terre. Les sillons sont un dégradé répété, pas vingt éléments :
+           une texture ne doit rien coûter au défilement. */
+        .sol{
+          position:relative;border-radius:${R.xl}px;padding:14px 10px 10px;
+          background:
+            repeating-linear-gradient(180deg, rgba(255,255,255,.022) 0 1px, transparent 1px 9px),
+            linear-gradient(180deg, #14110C 0%, #0E0C09 60%, #0A0908 100%);
+          border:1px solid rgba(255,255,255,.055);
+          box-shadow:0 26px 60px -40px #000 inset, 0 1px 0 rgba(255,255,255,.035) inset;
+        }
+        /* Deux rangées : trois parcelles au fond, deux devant. Une grille de
+           six colonnes donne les deux rythmes sans media query et sans que
+           rien ne saute quand un domaine disparaît. */
+        /* align-items:end est la clé du dessin : les buttes de toutes les
+           parcelles d'une rangée se posent sur la même ligne, quelle que soit
+           la hauteur de la plante. Sans ça, une graine flotte au milieu de sa
+           case et le sol n'existe plus. La hauteur minimale garde au jardin
+           une présence même quand tout n'est que graines. */
+        .sol-grille{display:grid;grid-template-columns:repeat(6,1fr);gap:2px;
+                    align-items:end;grid-auto-rows:minmax(76px,auto)}
+        .parcelle{
+          grid-column:span 2;
+          display:flex;flex-direction:column;align-items:center;justify-content:flex-end;gap:1px;
+          background:none;border:none;padding:4px 2px 8px;cursor:pointer;
+          font-family:${FONT};border-radius:${R.md}px;
+          transition:transform .2s var(--spring), background .2s;
+        }
+        .parcelle:nth-child(4),.parcelle:nth-child(5){grid-column:span 3}
+        /* Les trois du fond sont plus petites : c'est la seule profondeur du
+           dessin, et elle suffit à ce que ce soit un lieu et pas une liste. */
+        .parcelle:nth-child(-n+3) .plante{width:76%}
+        .parcelle:nth-child(-n+3){padding-bottom:14px}
+        .parcelle:active{transform:scale(.95)}
+        .parcelle:hover{background:rgba(255,255,255,.028)}
+        .plante{width:92%;max-width:104px;height:auto;display:block;
+                transition:transform .5s var(--spring)}
+        .parcelle:hover .plante{transform:translateY(-2px)}
+        .parcelle-nom{
+          display:inline-flex;align-items:center;gap:4px;
+          font-size:11px;font-weight:700;color:${C.text2};letter-spacing:-.1px;
+          max-width:100%;overflow:hidden;white-space:nowrap;
+        }
+        .parcelle-etat{font-size:11px;font-weight:600;color:${C.text4}}
+        .parcelle.ok .parcelle-etat{color:${C.goldD}}
+        .parcelle.brulee .parcelle-etat{color:${C.red}}
+
+        .jardin-bilan{
+          text-align:center;font-size:12px;font-weight:600;color:${C.text3};
+          margin:12px 4px 0;line-height:1.5;
+        }
+        .jauge{height:7px;border-radius:99px;background:${C.border};overflow:hidden}
+        .jauge span{display:block;height:100%;border-radius:99px;
+          background:linear-gradient(90deg, ${C.goldD}, ${C.gold} 70%, ${C.goldL});
+          transition:width .6s var(--spring)}
+        .jardin-alerte{
+          font-size:12.5px;line-height:1.5;color:${C.text2};
+          padding:11px 13px;border-radius:${R.sm}px;
+          background:${C.card2};border:1px solid ${C.border2};
+        }
+        .jardin-faits{display:grid;grid-template-columns:repeat(4,1fr);gap:8px;text-align:center}
+        .jardin-faits div{display:flex;flex-direction:column;gap:2px;min-width:0}
+        .jardin-faits b{font-size:17px;font-weight:800;letter-spacing:-.4px;color:${C.gold};
+                        font-variant-numeric:tabular-nums}
+        .jardin-faits span{font-size:11px;font-weight:600;color:${C.text3};line-height:1.2}
+        .jardin-aujourdhui{
+          font-size:13px;line-height:1.5;color:${C.text2};text-align:center;
+          padding:11px 13px;border-radius:${R.sm}px;background:rgba(${GOLD_RGB},.06);
+          border:1px solid rgba(${GOLD_RGB},.16);
+        }
+        .jardin-regle{display:flex;flex-direction:column;gap:9px}
+        .jardin-regle div{display:flex;align-items:flex-start;gap:10px}
+        .jardin-regle i{flex:0 0 auto;width:9px;height:9px;border-radius:50%;margin-top:4px}
+        .jardin-regle span{font-size:12.5px;line-height:1.45;color:${C.text2}}
+        .jardin-regle b{color:${C.text}}
+        @media (prefers-reduced-motion:reduce){ .ciel-pluie{animation:none} }
+
         /* ── Châssis ──────────────────────────────────────────────────────── */
         .growth-app{
           min-height:100vh;background:transparent;color:${C.text};font-family:${FONT};
@@ -1533,12 +1639,19 @@ export default function App() {
           box-shadow:0 0 30px -6px rgba(${GOLD_RGB},.55), 0 10px 26px -14px rgba(0,0,0,.9), 0 1px 0 rgba(255,255,255,.45) inset;
         }
         .growth-bottom-tab:active{transform:scale(.9)}
-        /* Cinq pastilles dans la largeur d'un iPhone : 5×58 + 4×8 + 2×12 = 346 px. */
-        .growth-bottom-inner{gap:8px}
-        .growth-bottom-tab{width:58px;height:58px}
+        /* Six pastilles, depuis l'arrivée du Jardin. La largeur se calcule :
+           6×52 + 5×6 + 2×12 = 366 px, donc ça tient sur un iPhone mini (375).
+           Au-dessus de 400 px de large on les laisse respirer. C'est la limite
+           de la barre : une septième destination demandera autre chose. */
+        .growth-bottom-inner{gap:6px}
+        .growth-bottom-tab{width:52px;height:52px}
+        @media (min-width:400px){
+          .growth-bottom-tab{width:55px;height:55px}
+          .growth-bottom-inner{gap:7px}
+        }
         @media (max-width:360px){
-          .growth-bottom-tab{width:52px;height:52px}
-          .growth-bottom-inner{gap:6px}
+          .growth-bottom-tab{width:44px;height:44px}
+          .growth-bottom-inner{gap:5px}
         }
 
         /* Une feuille est ouverte : le menu descend hors de l'écran. Il
@@ -4305,6 +4418,597 @@ function EveningTab({journal, setJournal, body, setBody, activeDayKey, setActive
               Effacer cette journée
             </button>
           )}
+        </div>
+      </Card>
+    </div>
+  );
+}
+
+/* ══════════════════════════════════════════════════════════════════════════
+   LE JARDIN
+   ──────────────────────────────────────────────────────────────────────────
+   Un score est un chiffre, et un chiffre ne donne pas envie de se lever.
+   Le jardin est la même information, mais sous une forme qu'on regarde :
+   cinq plantes, une par domaine, qui poussent quand on tient et qui fanent
+   quand on lâche. Rien d'aléatoire, rien de décoratif — tout ce qui bouge
+   ici est calculé à partir des habitudes cochées.
+
+   ── La règle, en une ligne ────────────────────────────────────────────────
+   Chaque jour SUIVI rapporte ou coûte des points à son domaine :
+
+       ≥ 60 % du domaine fait  →  +1   la plante pousse
+       25 % à 60 %             →   0   elle tient
+       < 25 %                  →  −3   elle fane
+
+   Le −3 est la demande de Nour, mot pour mot : « si je me rate une fois,
+   je dois rattraper trois fois ». C'est ce qui empêche le jardin d'être un
+   jouet : on met un mois à faire une fleur, et dix jours blancs la ramènent
+   à la tige.
+
+   ── Un jour non suivi ne compte PAS ───────────────────────────────────────
+   C'est la décision la plus importante du fichier. Relevé sur les vraies
+   données : entre fin septembre et début décembre 2026, soixante-huit jours
+   sans une seule case cochée — non pas soixante-huit échecs, mais soixante-
+   huit jours où l'application n'a pas été ouverte. Les compter comme des
+   échecs rendait le jardin mort au premier affichage, donc inutile. Un jour
+   sans aucune coche ET sans note du soir est donc neutre : le jardin ne
+   bouge pas. Rien n'est gagné à sauter un jour — la plante ne pousse pas
+   non plus — et on garde le droit de partir une semaine.
+
+   ── Le jour actif est à moitié jugé ───────────────────────────────────────
+   Tant que la journée en cours n'est pas close, seul le bonus s'applique :
+   franchir 60 % fait pousser la plante tout de suite, mais une journée
+   encore vide ne la fane pas à neuf heures du matin. Le malus tombe quand
+   le jour est passé.
+
+   ── Un domaine sans habitude active est une parcelle VIDE ─────────────────
+   Pas une plante morte. Business n'a aujourd'hui aucune habitude active :
+   afficher un cadavre serait un mensonge, et un reproche pour rien.
+
+   ── Le ciel, c'est la semaine ─────────────────────────────────────────────
+   La météo suit la moyenne des sept derniers jours, pas celle du jour :
+   c'est ce que Nour a demandé, et c'est aussi la bonne échelle. Une journée
+   ratée ne doit pas effacer un ciel gagné en six jours ; une bonne semaine,
+   si. Le jour actif y entre tel quel — le ciel s'éclaircit à mesure qu'on
+   coche, et c'est voulu.
+
+   ── Les couleurs ──────────────────────────────────────────────────────────
+   Le jardin est OR, pas vert. Une seule couleur d'accent, c'est la première
+   règle de DESIGN.md, et un carré de verdure collé dans une application
+   noir et or aurait l'air d'une pièce rapportée. Les feuilles sont en or
+   sombre (olive doré), les fleurs en or vif : sur du noir, c'est de la
+   feuille d'or, et c'est exactement le registre du reste.
+   ══════════════════════════════════════════════════════════════════════ */
+
+const JARDIN_MAX   = 40;    // plafond : au-delà, une plante ne gagne plus rien
+const SEUIL_POUSSE = 0.60;  // le domaine est tenu : +1
+const SEUIL_TIENT  = 0.25;  // en dessous : −MALUS
+const MALUS        = 3;     // un jour manqué coûte trois jours de pousse
+const FENETRE_FEU  = 14;    // jours suivis sur lesquels on cherche un effondrement
+const CHUTE_FEU    = 12;    // points perdus sur cette fenêtre = incendie
+
+// Les paliers. Le seuil de la fleur (34) est calé sur les données réelles :
+// il représente un domaine tenu pendant plus d'un mois, pas un trophée offert.
+const PALIERS = [
+  { nom:"Graine", min:0,  dit:"semée, rien ne dépasse encore" },
+  { nom:"Germe",  min:3,  dit:"elle perce la terre" },
+  { nom:"Pousse", min:8,  dit:"elle monte" },
+  { nom:"Tige",   min:15, dit:"elle tient debout" },
+  { nom:"Bouton", min:24, dit:"elle est prête à fleurir" },
+  { nom:"Fleur",  min:34, dit:"en fleur" },
+];
+const palierDe = (p) => { let i = 0; for (let k = 0; k < PALIERS.length; k++) if (p >= PALIERS[k].min) i = k; return i; };
+
+const METEOS = [
+  { min:75, id:"aube",   nom:"L'aube se lève", mot:"Une semaine de plus à ce rythme et le jardin change de saison." },
+  { min:55, id:"claire", nom:"Nuit claire",    mot:"Le ciel est dégagé. Les plantes travaillent." },
+  { min:35, id:"voilee", nom:"Ciel voilé",     mot:"Un voile passe devant la lune." },
+  { min:15, id:"couvert",nom:"Couvert",        mot:"Les nuages ont pris toute la place." },
+  { min:0,  id:"orage",  nom:"Orage",          mot:"Il pleut sur le jardin. Sept bons jours suffisent à le dégager." },
+];
+const meteoDe = (pct) => METEOS.find(m => pct >= m.min) || METEOS[METEOS.length - 1];
+
+// ─── LE CIEL ─────────────────────────────────────────────────────────────────
+// Une seule image, pilotée par un seul nombre : `clair`, de 0 à 1. Les étoiles
+// s'allument, la lune se découvre, les nuages s'effacent — et sous 15 % il
+// pleut. Positions fixes, jamais tirées au hasard : un ciel qui change de
+// constellation à chaque rendu n'est pas un lieu.
+const ETOILES = [
+  [18,26,1.4],[47,41,1.0],[74,17,1.7],[103,49,1.1],[131,29,1.5],[159,55,0.9],
+  [187,21,1.3],[213,45,1.0],[242,33,1.6],[268,58,1.1],[293,23,1.2],[318,47,1.5],
+  [341,35,1.0],[61,65,1.2],[127,70,0.9],[205,67,1.3],[282,74,1.0],[33,53,1.1],
+  [150,39,1.4],[256,19,0.9],
+];
+
+const Ciel = ({ clair }) => {
+  const u = useId().replace(/:/g, "");
+  const c = Math.max(0, Math.min(1, clair));
+  const voile = 1 - c;                 // 0 = ciel pur, 1 = bouché
+  const pluie = c < 0.15;
+  return (
+    <svg className="ciel-svg" viewBox="0 0 360 180" preserveAspectRatio="xMidYMax slice" aria-hidden="true">
+      <defs>
+        <radialGradient id={`ha${u}`} cx="76%" cy="24%" r="56%">
+          <stop offset="0%"   stopColor={`rgba(${GOLD_RGB},${(0.34 * c + 0.03).toFixed(3)})`}/>
+          <stop offset="46%"  stopColor={`rgba(${GOLD_RGB},${(0.11 * c + 0.01).toFixed(3)})`}/>
+          <stop offset="100%" stopColor="rgba(0,0,0,0)"/>
+        </radialGradient>
+        <radialGradient id={`lu${u}`} cx="38%" cy="34%" r="72%">
+          <stop offset="0%"   stopColor="#FFF8E4"/>
+          <stop offset="58%"  stopColor={C.goldL}/>
+          <stop offset="100%" stopColor={C.goldD}/>
+        </radialGradient>
+        <linearGradient id={`co${u}`} x1="0" y1="0" x2="0" y2="1">
+          <stop offset="0%" stopColor="#1B1B22"/>
+          <stop offset="100%" stopColor="#0A0A0D"/>
+        </linearGradient>
+        {/* Le flou fait toute la différence entre un nuage et une ellipse.
+            Sans lui, le banc qui passe devant la lune se lit comme un anneau
+            de Saturne : un trait net en travers d'un disque net. */}
+        <filter id={`fl${u}`} x="-25%" y="-80%" width="150%" height="300%">
+          <feGaussianBlur stdDeviation="5.5"/>
+        </filter>
+      </defs>
+
+      {/* le halo de la lune : c'est lui qui porte la lumière de la semaine */}
+      <rect x="0" y="0" width="360" height="180" fill={`url(#ha${u})`}/>
+
+      {ETOILES.map(([x, y, r], i) => (
+        <circle key={i} cx={x} cy={y} r={r * (0.55 + 0.45 * c)}
+          fill={i % 3 === 0 ? C.goldL : "#FFFFFF"}
+          opacity={(0.10 + 0.72 * c) * (i % 4 === 0 ? 0.7 : 1)}/>
+      ))}
+
+      <g opacity={(0.30 + 0.70 * c).toFixed(2)}>
+        <circle cx="277" cy="44" r={20 + 3 * c} fill={`url(#lu${u})`}/>
+        <circle cx="271" cy="38" r="4.2" fill="#000" opacity=".07"/>
+        <circle cx="284" cy="51" r="2.8" fill="#000" opacity=".06"/>
+        <circle cx="281" cy="35" r="1.9" fill="#000" opacity=".05"/>
+      </g>
+
+      {/* les nuages : trois bancs, de plus en plus présents à mesure que la
+          semaine se dégrade. Celui du milieu passe devant la lune. */}
+      <g opacity={(voile * 0.95).toFixed(2)} fill={`url(#co${u})`} filter={`url(#fl${u})`}>
+        {/* Celui-ci passe sous la lune et la mange par le bas quand la semaine
+            se dégrade — jamais en travers, ce serait une rayure. */}
+        <g>
+          <ellipse cx="268" cy="60" rx="44" ry="16"/><ellipse cx="296" cy="53" rx="30" ry="13"/>
+          <ellipse cx="243" cy="52" rx="25" ry="12"/><ellipse cx="277" cy="46" rx="21" ry="11"/>
+        </g>
+        <g opacity=".88">
+          <ellipse cx="92"  cy="36" rx="44" ry="15"/><ellipse cx="124" cy="29" rx="29" ry="12"/>
+          <ellipse cx="66"  cy="28" rx="23" ry="11"/>
+        </g>
+        <g opacity=".72">
+          <ellipse cx="178" cy="78" rx="52" ry="15"/><ellipse cx="208" cy="71" rx="33" ry="12"/>
+        </g>
+      </g>
+
+      {pluie && (
+        <g className="ciel-pluie" stroke={`rgba(${GOLD_RGB},.20)`} strokeWidth="1.1" strokeLinecap="round">
+          {Array.from({length:22},(_,i)=>{ const x = 6 + i * 16.4, y = (i * 37) % 120;
+            return <line key={i} x1={x} y1={y} x2={x - 5} y2={y + 15}/>; })}
+        </g>
+      )}
+
+      {/* deux collines : elles ferment le ciel et donnent la profondeur */}
+      <path d="M0,146 C46,118 84,132 126,116 C168,100 196,124 240,112 C286,100 322,122 360,110 L360,180 L0,180 Z"
+            fill="#101016" opacity=".9"/>
+      <path d="M0,162 C54,142 96,156 150,146 C206,136 250,158 300,148 C330,142 346,150 360,146 L360,180 L0,180 Z"
+            fill="#08080C"/>
+    </svg>
+  );
+};
+
+// ─── UNE PLANTE ──────────────────────────────────────────────────────────────
+// Un seul dessin paramétré, pas six dessins. La hauteur, le nombre de feuilles
+// et le sommet (rien / bouton / fleur) découlent du palier ; l'état (fanée,
+// brûlée) ne change que les couleurs et l'inclinaison. Six SVG dessinés à la
+// main auraient divergé au premier ajustement.
+const PLANTE_H   = [8, 19, 33, 51, 65, 77];
+const PLANTE_FEU = [              // [hauteur depuis le sol, longueur, épaisseur]
+  [], [[13,9,5]],
+  [[16,13,6],[27,10,5]],
+  [[18,16,7],[30,14,6],[41,11,5]],
+  [[20,17,7],[33,15,6],[45,12,5]],
+  [[22,18,8],[35,16,7],[48,13,6]],
+];
+const traitFeuille = (x, y, dir, len, ep) =>
+  `M${x},${y} C${(x + dir*len*0.30).toFixed(1)},${(y - ep).toFixed(1)} ${(x + dir*len*0.78).toFixed(1)},${(y - ep*0.95).toFixed(1)} ${(x + dir*len).toFixed(1)},${(y - ep*0.15).toFixed(1)} C${(x + dir*len*0.70).toFixed(1)},${(y + ep*0.40).toFixed(1)} ${(x + dir*len*0.30).toFixed(1)},${(y + ep*0.35).toFixed(1)} ${x},${y} Z`;
+
+const Plante = ({ palier, etat = "ok" }) => {
+  const u = useId().replace(/:/g, "");
+  const vide    = etat === "vide";
+  const jachere = etat === "jachere";
+  const brulee  = etat === "brulee";
+  const fanee   = etat === "fanee" || jachere;
+  const H = PLANTE_H[palier] || 0;
+
+  // Le cadre suit la plante. Une graine dans un cadre de fleur, c'est 80 % de
+  // vide au-dessus d'un point doré : les parcelles s'éloignaient les unes des
+  // autres et le jardin devenait une liste. Ici la vue se resserre sur ce
+  // qu'il y a à voir, et la grille aligne les buttes par le bas.
+  const vue = Math.max(36, H + 30);
+
+  const cTige   = brulee ? "#352E26" : fanee ? "#5B5242" : "#8C7532";
+  const cFeuille= brulee ? `url(#pb${u})` : fanee ? `url(#pf${u})` : `url(#po${u})`;
+  const cFleur  = brulee ? "#4A3A24" : fanee ? "#6B6353" : `url(#pl${u})`;
+  const cCoeur  = brulee ? "#2A2118" : fanee ? "#8A8273" : "#FFF4D2";
+
+  return (
+    <svg viewBox={`0 ${112 - vue} 90 ${vue}`} className="plante" aria-hidden="true">
+      <defs>
+        <linearGradient id={`po${u}`} x1="0" y1="1" x2="1" y2="0">
+          <stop offset="0%" stopColor="#6B5519"/><stop offset="55%" stopColor="#A5862C"/><stop offset="100%" stopColor="#D6B255"/>
+        </linearGradient>
+        <linearGradient id={`pf${u}`} x1="0" y1="1" x2="1" y2="0">
+          <stop offset="0%" stopColor="#403A2D"/><stop offset="100%" stopColor="#6A6251"/>
+        </linearGradient>
+        <linearGradient id={`pb${u}`} x1="0" y1="1" x2="1" y2="0">
+          <stop offset="0%" stopColor="#201B16"/><stop offset="100%" stopColor="#3D332A"/>
+        </linearGradient>
+        <linearGradient id={`pl${u}`} x1="0" y1="0" x2="0" y2="1">
+          <stop offset="0%" stopColor="#FFF0C4"/><stop offset="60%" stopColor={C.gold}/><stop offset="100%" stopColor={C.goldD}/>
+        </linearGradient>
+        <radialGradient id={`pg${u}`} cx="50%" cy="50%" r="50%">
+          <stop offset="0%" stopColor={`rgba(${GOLD_RGB},.34)`}/><stop offset="100%" stopColor="rgba(0,0,0,0)"/>
+        </radialGradient>
+      </defs>
+
+      {/* la fleur éclaire sa parcelle — c'est la récompense, elle doit se voir */}
+      {palier === 5 && !brulee && !fanee && <circle cx="45" cy={96 - H} r="30" fill={`url(#pg${u})`}/>}
+
+      {/* la butte de terre, toujours là : une parcelle vide reste une parcelle */}
+      <ellipse cx="45" cy="97" rx="21" ry="6"
+               fill={brulee ? "#161210" : "#1B1712"} stroke={brulee ? "rgba(255,69,58,.18)" : "rgba(255,255,255,.05)"}/>
+      <ellipse cx="45" cy="95.6" rx="15" ry="3.6" fill={brulee ? "#231A14" : "#262016"} opacity=".9"/>
+
+      {vide ? (
+        // Rien n'est planté ici : deux creux dans la terre, pas un cadavre.
+        <g opacity=".5" stroke="rgba(255,255,255,.14)" strokeWidth="1.1" fill="none">
+          <path d="M38,95 a3,1.6 0 1,0 6,0 a3,1.6 0 1,0 -6,0"/>
+          <path d="M47,96.5 a2.6,1.4 0 1,0 5.2,0 a2.6,1.4 0 1,0 -5.2,0"/>
+        </g>
+      ) : (
+        <g opacity={jachere ? 0.26 : 1}
+           transform={`translate(45,96) ${fanee ? "rotate(9) scale(.96,.9)" : brulee ? "rotate(13) scale(.9,.8)" : ""}`}>
+          {palier === 0 ? (
+            <g>
+              <ellipse cx="0" cy="-5" rx="3.8" ry="5" fill={brulee ? "#3A2F22" : C.goldD} transform="rotate(-12)"/>
+              <ellipse cx="-1" cy="-6.5" rx="1.3" ry="1.9" fill={brulee ? "#4A3C2C" : C.goldL} opacity=".8" transform="rotate(-12)"/>
+            </g>
+          ) : (
+            <>
+              <path d={`M0,0 C-2.4,${-H*0.35} 2.8,${-H*0.68} 0.6,${-H}`}
+                    stroke={cTige} strokeWidth={palier >= 4 ? 3 : 2.3} fill="none" strokeLinecap="round"/>
+              {PLANTE_FEU[palier].map(([y, len, ep], i) => (
+                <g key={i}>
+                  <path d={traitFeuille(-0.4, -y,      -1, len, ep)} fill={cFeuille}/>
+                  <path d={traitFeuille( 0.4, -y - 3.5, 1, len * 0.92, ep)} fill={cFeuille} opacity=".92"/>
+                </g>
+              ))}
+              {palier === 4 && (
+                <g transform={`translate(0.6,${-H})`}>
+                  <ellipse cx="0" cy="-5.5" rx="5" ry="8.6" fill={cFleur}/>
+                  <path d="M-4.6,-2 C-3.4,-7.4 3.4,-7.4 4.6,-2 C2.6,-4.4 -2.6,-4.4 -4.6,-2 Z" fill={cTige}/>
+                </g>
+              )}
+              {palier === 5 && (
+                <g transform={`translate(0.6,${-H})`}>
+                  {[0,60,120,180,240,300].map(a => (
+                    <ellipse key={a} cx="0" cy="-7.6" rx="4.7" ry="8.2" transform={`rotate(${a})`} fill={cFleur} opacity=".96"/>
+                  ))}
+                  <circle r="4" fill={cCoeur}/>
+                </g>
+              )}
+            </>
+          )}
+          {brulee && (
+            <g>
+              <circle cx="-6" cy="-6" r="1.5" fill={C.red} opacity=".55"/>
+              <circle cx="5"  cy="-13" r="1.1" fill={C.orange} opacity=".5"/>
+            </g>
+          )}
+        </g>
+      )}
+    </svg>
+  );
+};
+
+// ─── L'ONGLET ────────────────────────────────────────────────────────────────
+function GardenTab({ habits, completions, journal, profile, activeDayKey, score, setTab }) {
+  const [ouvert, setOuvert] = useState(null);   // domaine dont la fiche est ouverte
+
+  const jardin = useMemo(() => {
+    const cats = Object.keys(CATS);
+    const vide = { pts:0, record:0, serie:0, record_serie:0, bons:0, manques:0, suivis:0,
+                   suite:[], jamais:true, ratioJour:null, manqueJour:0, etat:"vide" };
+    const etat = {}; cats.forEach(c => { etat[c] = { ...vide, suite:[] }; });
+
+    // Point de départ : le plus tardif entre la coupure d'analyse, la première
+    // coche connue et un an en arrière. Balayer plus loin ne change rien au
+    // résultat (les points sont bornés) et coûte des millisecondes à chaque
+    // rendu.
+    const clesComp = Object.keys(completions || {});
+    const premiere = clesComp.length ? clesComp.slice().sort()[0] : activeDayKey;
+    const bornes = [premiere, addDays(activeDayKey, -365)];
+    if (profile?.dataStartDate) bornes.push(profile.dataStartDate);
+    let debut = bornes.sort().pop();
+    if (debut > activeDayKey) debut = activeDayKey;
+
+    const n = Math.max(0, diffDays(debut, activeDayKey));
+    const jours = Array.from({ length: n + 1 }, (_, i) => addDays(debut, i));
+
+    // Jour suivi = au moins une case cochée, ou une note du soir. Voir l'en-tête.
+    const suivi = (dk) => {
+      const c = completions?.[dk];
+      if (c && Object.values(c).some(Boolean)) return true;
+      return !!journal?.[dk];
+    };
+
+    for (const dk of jours) {
+      const traque = suivi(dk);
+      const comp = completions?.[dk] || {};
+      const dernier = dk === activeDayKey;
+
+      // Un seul passage sur les habitudes, réparti par domaine : countsOn est
+      // la fonction la plus chère du fichier (une habitude à rythme libre
+      // balaie sa semaine), on ne l'appelle pas cinq fois par jour.
+      const seau = {};
+      const reste = {};
+      for (const h of habits) {
+        if (!countsOn(h, dk, completions)) continue;
+        const s = seau[h.cat] || (seau[h.cat] = [0, 0]);
+        const p = h.nn ? 2 : 1;
+        s[0] += p;
+        if (comp[h.id]) s[1] += p; else (reste[h.cat] || (reste[h.cat] = [])).push(p);
+      }
+
+      for (const cat of cats) {
+        const e = etat[cat];
+        const s = seau[cat];
+        if (!s || !s[0]) continue;              // rien à faire dans ce domaine ce jour-là
+        e.jamais = false;
+        if (!traque) continue;                  // jour non suivi : le jardin ne bouge pas
+        const r = s[1] / s[0];
+
+        if (dernier) {
+          // Journée en cours : seul le bonus s'applique, et on prépare le
+          // « il te manque X » affiché sur la fiche.
+          e.ratioJour = r;
+          if (r >= SEUIL_POUSSE) { e.pts = Math.min(JARDIN_MAX, e.pts + 1); }
+          else {
+            let manque = Math.ceil(SEUIL_POUSSE * s[0]) - s[1];
+            let k = 0;
+            for (const p of (reste[cat] || []).slice().sort((a, b) => b - a)) {
+              if (manque <= 0) break; manque -= p; k++;
+            }
+            e.manqueJour = k;
+          }
+        } else {
+          e.suivis++;
+          if (r >= SEUIL_POUSSE)      { e.pts = Math.min(JARDIN_MAX, e.pts + 1); e.bons++; e.serie++; }
+          else if (r >= SEUIL_TIENT)  { e.serie = 0; }
+          else                        { e.pts = Math.max(0, e.pts - MALUS); e.manques++; e.serie = 0; }
+          e.record_serie = Math.max(e.record_serie, e.serie);
+          e.suite.push(e.pts);
+        }
+        e.record = Math.max(e.record, e.pts);
+      }
+    }
+
+    for (const cat of cats) {
+      const e = etat[cat];
+      e.palier = palierDe(e.pts);
+      e.palierRecord = palierDe(e.record);
+      // Le domaine a-t-il encore une habitude debout AUJOURD'HUI ? C'est ce
+      // qui décide d'une parcelle vide, pas l'historique : mettre toutes ses
+      // habitudes de sport en pause, c'est laisser la parcelle en jachère —
+      // pas tuer la plante. L'interrupteur des routines sort déjà ces jours
+      // du score, il doit les sortir du jardin de la même façon.
+      e.debout = habits.some(h => h.cat === cat && habitLive(h, activeDayKey));
+      const fen = e.suite.slice(-FENETRE_FEU);
+      const haut = fen.length ? Math.max(...fen) : 0;
+      e.etat = !e.debout ? (e.palierRecord > 0 ? "jachere" : "vide")
+             : (haut - e.pts) >= CHUTE_FEU ? "brulee"
+             : e.palier < e.palierRecord ? "fanee"
+             : "ok";
+      // En jachère on montre ce qu'elle était, en transparence : la plante
+      // n'a pas disparu, elle attend. Une parcelle rase effacerait six mois.
+      e.palierVu = e.etat === "jachere" ? e.palierRecord : e.palier;
+      const suiv = PALIERS[e.palier + 1];
+      e.versSuivant = suiv ? suiv.min - e.pts : 0;
+      e.suivant = suiv ? suiv.nom : null;
+      // Au dernier palier, la question n'est plus « combien pour monter » mais
+      // « combien avant de retomber » : c'est le seul chiffre qui reste utile.
+      e.marge = e.pts - PALIERS[e.palier].min;
+    }
+
+    // Le ciel : la moyenne des sept derniers jours SUIVIS, jour actif compris.
+    const sept = jours.slice(-7).filter(suivi);
+    const moy = sept.length ? Math.round(sept.reduce((a, dk) => a + score(dk).pct, 0) / sept.length) : null;
+
+    return { etat, cats, meteo: moy, joursCiel: sept.length, debut };
+  }, [habits, completions, journal, profile, activeDayKey, score]);
+
+  const { etat, cats, meteo } = jardin;
+  const m = meteoDe(meteo == null ? 0 : meteo);
+  const clair = meteo == null ? 0.1 : Math.max(0, Math.min(1, meteo / 85));
+  const vivantes = cats.filter(c => etat[c].debout);
+  const enFleur  = vivantes.filter(c => etat[c].palier === 5).length;
+
+  const fiche = ouvert ? etat[ouvert] : null;
+  const habitsDuDomaine = ouvert
+    ? habits.filter(h => h.cat === ouvert && isActiveOn(h, activeDayKey))
+    : [];
+
+  return (
+    <div className="stagger">
+      {/* ── LE CIEL ───────────────────────────────────────────────────────── */}
+      <div className="ciel">
+        <Ciel clair={clair}/>
+        <div className="ciel-texte">
+          <div className="ciel-nom">{m.nom}</div>
+          <div className="ciel-sous">
+            {meteo == null
+              ? "Aucun jour suivi cette semaine — le jardin attend."
+              : `Semaine à ${meteo} % · ${jardin.joursCiel} jour${jardin.joursCiel > 1 ? "s" : ""} suivi${jardin.joursCiel > 1 ? "s" : ""}`}
+          </div>
+        </div>
+      </div>
+
+      {/* ── LE JARDIN ─────────────────────────────────────────────────────── */}
+      <div className="sol">
+        <div className="sol-grille">
+          {cats.map((cat, i) => {
+            const e = etat[cat];
+            const c = CATS[cat] || {};
+            return (
+              <button key={cat} className={`parcelle p${i} ${e.etat}`} onClick={() => setOuvert(cat)}
+                      aria-label={`${cat} — ${e.debout ? PALIERS[e.palier].nom : "parcelle au repos"}`}>
+                <Plante palier={e.palierVu} etat={e.etat}/>
+                <span className="parcelle-nom">
+                  <Icon name={c.icon || "check"} size={11}/> {cat}
+                </span>
+                <span className="parcelle-etat">
+                  {e.etat === "vide"    ? "libre"
+                 : e.etat === "jachere" ? "en jachère"
+                 : PALIERS[e.palier].nom}
+                  {e.etat === "fanee"  && " · fanée"}
+                  {e.etat === "brulee" && " · brûlée"}
+                </span>
+              </button>
+            );
+          })}
+        </div>
+      </div>
+
+      <div className="jardin-bilan">
+        {vivantes.length === 0
+          ? "Aucune routine active : tout le jardin est au repos. Va planter dans Moi → Routines."
+          : enFleur > 0
+            ? `${enFleur} plante${enFleur > 1 ? "s" : ""} en fleur sur ${vivantes.length} cultivée${vivantes.length > 1 ? "s" : ""}. Touche une parcelle pour voir ce qu'il lui faut.`
+            : "Touche une parcelle pour voir ce qu'il lui faut."}
+      </div>
+
+      {/* ── LA FICHE D'UNE PARCELLE ───────────────────────────────────────── */}
+      {fiche && (
+        <Modal title={ouvert} onClose={() => setOuvert(null)}>
+          {!fiche.debout ? (
+            <div>
+              <div style={{display:"flex",alignItems:"center",gap:16,marginBottom:16}}>
+                <div style={{width:92,flex:"0 0 92px"}}><Plante palier={fiche.palierVu} etat={fiche.etat}/></div>
+                <div style={{minWidth:0}}>
+                  <div style={{fontSize:20,fontWeight:800,color:C.text,letterSpacing:-.3}}>
+                    {fiche.etat === "jachere" ? "En jachère" : "Parcelle libre"}
+                  </div>
+                  <div style={{fontSize:13,color:C.text3,marginTop:3,lineHeight:1.45}}>
+                    Aucune habitude active dans ce domaine aujourd'hui.
+                  </div>
+                </div>
+              </div>
+              <div style={{color:C.text2,fontSize:13.5,lineHeight:1.55}}>
+                {fiche.etat === "jachere"
+                  ? <>Elle était montée jusqu'à <b style={{color:C.gold}}>{PALIERS[fiche.palierRecord].nom}</b>, puis les routines ont été mises en pause. Une pause ne fane rien : ces jours-là ne comptent pas contre toi, et la plante reprend là où elle s'est arrêtée.</>
+                  : <>Rien n'a jamais été planté ici. Une parcelle libre ne compte pas contre toi.</>}
+              </div>
+              <Btn style={{marginTop:16}} onClick={() => { setOuvert(null); setTab("me"); }}>
+                <Icon name="plus" size={14}/> {fiche.etat === "jachere" ? "Réactiver les routines" : "Planter une routine"}
+              </Btn>
+            </div>
+          ) : (
+            <div style={{display:"flex",flexDirection:"column",gap:16}}>
+              <div style={{display:"flex",alignItems:"center",gap:16}}>
+                <div style={{width:92,flex:"0 0 92px"}}><Plante palier={fiche.palier} etat={fiche.etat}/></div>
+                <div style={{minWidth:0}}>
+                  <div style={{fontSize:20,fontWeight:800,color:C.text,letterSpacing:-.3}}>{PALIERS[fiche.palier].nom}</div>
+                  <div style={{fontSize:13,color:C.text3,marginTop:2}}>{PALIERS[fiche.palier].dit}</div>
+                  <div style={{fontSize:12,color:C.gold,marginTop:8,fontWeight:700,...T.num}}>
+                    {fiche.pts} / {JARDIN_MAX} points
+                  </div>
+                </div>
+              </div>
+
+              {/* La jauge vers le palier suivant : le seul chiffre qui dit quoi faire. */}
+              <div>
+                <div className="jauge"><span style={{width:`${Math.round((fiche.pts / JARDIN_MAX) * 100)}%`}}/></div>
+                <div style={{fontSize:12,color:C.text3,marginTop:8,lineHeight:1.5}}>
+                  {fiche.suivant
+                    ? <>Encore <b style={{color:C.text}}>{fiche.versSuivant} jour{fiche.versSuivant > 1 ? "s" : ""} tenu{fiche.versSuivant > 1 ? "s" : ""}</b> pour atteindre <b style={{color:C.text}}>{fiche.suivant}</b>.</>
+                    : <>Palier maximum. <b style={{color:C.text}}>{fiche.marge} point{fiche.marge > 1 ? "s" : ""} de marge</b> avant de redescendre — soit {Math.ceil(fiche.marge / MALUS)} jour{Math.ceil(fiche.marge / MALUS) > 1 ? "s" : ""} manqué{Math.ceil(fiche.marge / MALUS) > 1 ? "s" : ""}.</>}
+                </div>
+              </div>
+
+              {fiche.etat === "brulee" && (
+                <div className="jardin-alerte" style={{borderColor:"rgba(255,69,58,.3)",color:"#FFB4AE"}}>
+                  Elle a brûlé : {fiche.record - fiche.pts} points perdus en deux semaines.
+                  La terre s'en souvient — elle repart du même endroit, pas de zéro.
+                </div>
+              )}
+              {fiche.etat === "fanee" && (
+                <div className="jardin-alerte">
+                  Elle était montée jusqu'à <b>{PALIERS[fiche.palierRecord].nom}</b>. Rien n'est perdu : le palier revient au même prix qu'il a coûté.
+                </div>
+              )}
+
+              <div className="jardin-faits">
+                <div><b>{fiche.ratioJour == null ? "—" : Math.round(fiche.ratioJour * 100) + " %"}</b><span>aujourd'hui</span></div>
+                <div><b>{fiche.serie}</b><span>d'affilée</span></div>
+                <div><b>{fiche.record_serie}</b><span>record</span></div>
+                <div><b>{fiche.bons}/{fiche.suivis}</b><span>tenus</span></div>
+              </div>
+
+              <div className="jardin-aujourdhui">
+                {fiche.ratioJour == null
+                  ? "Rien à faire dans ce domaine aujourd'hui."
+                  : fiche.ratioJour >= SEUIL_POUSSE
+                    ? "La journée est tenue : la plante a déjà poussé d'un cran."
+                    : fiche.manqueJour > 0
+                      ? <>Encore <b style={{color:C.gold}}>{fiche.manqueJour} habitude{fiche.manqueJour > 1 ? "s" : ""}</b> aujourd'hui et elle pousse.</>
+                      : "La journée n'est pas encore tenue."}
+              </div>
+
+              {habitsDuDomaine.length > 0 && (
+                <div>
+                  <div style={{fontSize:11,letterSpacing:1.2,color:C.text4,fontWeight:700,marginBottom:8}}>CE QUI LA NOURRIT</div>
+                  <div style={{display:"flex",flexDirection:"column",gap:6}}>
+                    {habitsDuDomaine.map(h => {
+                      const fait = !!(completions?.[activeDayKey] || {})[h.id];
+                      const compte = countsOn(h, activeDayKey, completions);
+                      return (
+                        <div key={h.id} style={{
+                          display:"flex",alignItems:"center",gap:10,padding:"9px 12px",borderRadius:R.sm,
+                          background:C.card2,border:`1px solid ${C.border}`,opacity:compte ? 1 : .45,
+                        }}>
+                          <Icon name={fait ? "checkCircle" : "clock"} size={15} color={fait ? C.gold : C.text4}/>
+                          <span style={{fontSize:13,color:fait ? C.text : C.text2,flex:1,minWidth:0}}>{h.label}</span>
+                          {h.nn && <span style={{fontSize:10,fontWeight:800,color:C.goldD,letterSpacing:.6}}>×2</span>}
+                        </div>
+                      );
+                    })}
+                  </div>
+                </div>
+              )}
+
+              <Btn variant="ghost" onClick={() => { setOuvert(null); setTab("today"); }}>
+                <Icon name="check" size={14}/> Aller cocher
+              </Btn>
+            </div>
+          )}
+        </Modal>
+      )}
+
+      {/* ── LA RÈGLE, ÉCRITE ──────────────────────────────────────────────── */}
+      <Card style={{marginTop:14}}>
+        <div style={{fontSize:11,letterSpacing:1.2,color:C.text4,fontWeight:700,marginBottom:10}}>COMMENT ÇA POUSSE</div>
+        <div className="jardin-regle">
+          <div><i style={{background:C.gold}}/><span><b>60 % d'un domaine tenu</b> dans la journée : la plante gagne un point.</span></div>
+          <div><i style={{background:C.text4}}/><span><b>Entre 25 et 60 %</b> : elle ne bouge pas.</span></div>
+          <div><i style={{background:C.red}}/><span><b>Moins de 25 %</b> : elle perd trois points. Un jour manqué, trois jours à rattraper.</span></div>
+          <div><i style={{background:"transparent",border:`1px dashed ${C.border2}`}}/><span><b>Un jour non suivi</b> ne compte pas — ni pour, ni contre.</span></div>
+        </div>
+        <div style={{fontSize:12,color:C.text4,marginTop:12,lineHeight:1.5}}>
+          Le ciel suit la moyenne des sept derniers jours. Une bonne semaine le dégage ; une seule journée ne le gâche pas.
         </div>
       </Card>
     </div>

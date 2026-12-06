@@ -152,6 +152,21 @@ Champs de saisie à **16 px minimum** : en dessous, iOS zoome à la saisie.
   (`body.feuille-ouverte`) : elle recouvrait les boutons de validation, qui
   étaient affichés mais inatteignables.
 
+- **Le jardin** (onglet Jardin) — cinq parcelles, une par domaine, et un
+  ciel qui suit la semaine. Deux règles de dessin y tiennent tout :
+  - **il est OR, pas vert.** Un carré de verdure dans une application noir et
+    or serait une pièce rapportée ; les feuilles sont en or sombre, les
+    fleurs en or vif. Sur du noir, c'est de la feuille d'or.
+  - **le cadre de chaque plante suit la plante** (`viewBox` calculée) et la
+    grille aligne les buttes par le bas (`align-items:end`). Avec un cadre
+    fixe, une graine flottait au milieu de 80 % de vide : les parcelles
+    s'éloignaient et le jardin redevenait une liste.
+
+  Le ciel est un seul dessin piloté par un seul nombre, de 0 à 1 : étoiles,
+  halo, lune et nuages en découlent. Les nuages sont **floutés**
+  (`feGaussianBlur`) — sans ça, le banc qui passe devant la lune se lit
+  comme un anneau de Saturne.
+
 - **Pas de barre en haut.** Elle floutait le contenu qui passait dessous et
   coupait l'aurore à l'endroit où elle doit être la plus vive. La marge haute
   de toutes les pages est la variable **`--top`**, encoche comprise ; le
