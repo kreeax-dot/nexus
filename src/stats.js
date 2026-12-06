@@ -291,3 +291,63 @@ export function croiser(X, Y, jours, veilleDe, opts = {}) {
     sens2: coupe(ys, xs, !!Y.binaire),
   };
 }
+
+// ─── COMPARER DEUX PÉRIODES ──────────────────────────────────────────────────
+// Le récap hebdomadaire et mensuel. Nour : « de manière hebdomadaire qu'il
+// fasse une analyse, et chaque mois aussi, comme ça il peut comparer avec le
+// mois précédent […] pour que je puisse comprendre ce qui m'apporte quoi de
+// positif et ce qui m'apporte de négatif ».
+//
+// Ce fichier ne sait pas ce qu'est une semaine : il reçoit deux listes de
+// mesures déjà agrégées et les met face à face. Tout le calendrier reste dans
+// App.jsx — ici, du calcul pur, donc testable.
+//
+// Chaque mesure porte un `sens` : +1 quand monter est un progrès, −1 quand
+// c'est descendre (la tension, l'éveil nocturne, la FC au repos, les
+// dépenses), 0 quand on ne juge pas (l'heure de réveil). Sans lui, « tension
+// 4,2 → 3,1 » s'afficherait comme un recul alors que c'est exactement ce
+// qu'on cherche.
+export const RECAP_MIN_JOURS = 3;
+export const RECAP_SEUIL_REL = 0.05;
+
+export function comparerPeriodes(maintenant, avant) {
+  const prec = new Map((avant || []).map(m => [m.id, m]));
+
+  const lignes = (maintenant || []).map(m => {
+    const a = prec.get(m.id);
+    const avantVal = a ? a.val : null;
+    const avantN   = a ? a.n : 0;
+    // Trois jours de chaque côté, au minimum. Une moyenne de sommeil sur une
+    // seule nuit comparée à une moyenne sur trente ne compare rien ; l'écart
+    // affiché serait un chiffre juste et un mensonge.
+    const comparable = avantVal != null && m.n >= RECAP_MIN_JOURS && avantN >= RECAP_MIN_JOURS;
+    const delta = comparable ? m.val - avantVal : null;
+
+    // La variation RELATIVE est la seule façon de classer ensemble des
+    // grandeurs qui n'ont rien à voir : +1 sur une note de 0 à 10 et +1000
+    // pas ne se comparent qu'en pourcentage de ce qu'ils valaient.
+    let rel = null, depuisZero = false;
+    if (comparable) {
+      if (Math.abs(avantVal) > 1e-9) rel = delta / Math.abs(avantVal);
+      else if (Math.abs(m.val) > 1e-9) { rel = Infinity * Math.sign(m.val); depuisZero = true; }
+      else rel = 0;
+    }
+    const mieux = (comparable && m.sens) ? Math.sign(delta) === Math.sign(m.sens) : null;
+    return { ...m, avantVal, avantN, comparable, delta, rel, depuisZero, mieux };
+  });
+
+  // En dessous de 5 % de variation, ce n'est pas un mouvement, c'est du
+  // bruit de mesure. Et une mesure qu'on ne juge pas (sens 0) n'a sa place
+  // ni dans les progrès ni dans les reculs — seulement dans le tableau.
+  const bougees = lignes.filter(l =>
+    l.comparable && l.rel != null && l.sens !== 0 &&
+    (l.depuisZero || Math.abs(l.rel) >= RECAP_SEUIL_REL));
+  const parAmpleur = (a, b) => Math.abs(b.rel) - Math.abs(a.rel);
+
+  return {
+    lignes,
+    hausses: bougees.filter(l => l.mieux === true).sort(parAmpleur),
+    baisses: bougees.filter(l => l.mieux === false).sort(parAmpleur),
+    comparables: lignes.filter(l => l.comparable).length,
+  };
+}

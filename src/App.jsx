@@ -2,7 +2,8 @@ import { Fragment, useId, useState, useEffect, useRef, useCallback, useMemo } fr
 // Le calcul des associations vit à part : c'est la seule partie de
 // l'application qu'on ne peut pas vérifier en regardant l'écran, donc la
 // seule qui a des tests (node scripts/test-stats.mjs).
-import { moy, trouverLiens, croiser, LIENS_MIN_JOURS, CROISE_MIN_JOURS } from "./stats.js";
+import { moy, trouverLiens, croiser, comparerPeriodes,
+         LIENS_MIN_JOURS, CROISE_MIN_JOURS, RECAP_MIN_JOURS } from "./stats.js";
 import { initializeApp } from "firebase/app";
 import {
   initializeFirestore, persistentLocalCache, persistentMultipleTabManager,
@@ -1663,6 +1664,58 @@ export default function App() {
                    font-size:11px;color:${C.text4};font-weight:600}
 
         /* ── Croiser deux mesures : la question qu'on pose soi-même ───────── */
+        /* ── Le récap de période ──────────────────────────────── */
+        .rec-nav{display:grid;grid-template-columns:34px 1fr 34px;align-items:center;gap:8px}
+        .rec-nav button{
+          width:34px;height:34px;border-radius:50%;display:inline-flex;
+          align-items:center;justify-content:center;cursor:pointer;
+          background:${C.bg2};border:1px solid ${C.border};color:${C.text2};
+          transition:transform .15s var(--quick), opacity .2s;
+        }
+        .rec-nav button:active{transform:scale(.9)}
+        .rec-nav button:disabled{opacity:.3;cursor:default}
+        .rec-nav > div{text-align:center;min-width:0}
+        .rec-nav b{display:block;font-size:14px;font-weight:700;color:${C.text};letter-spacing:-.2px}
+        .rec-nav span{display:block;font-size:11.5px;color:${C.text4};margin-top:2px}
+
+        .rec-cols{display:grid;grid-template-columns:1fr;gap:16px}
+        @media (min-width:700px){ .rec-cols{grid-template-columns:1fr 1fr;gap:22px} }
+        .rec-col-titre{font-size:11px;font-weight:700;letter-spacing:.6px;
+                       text-transform:uppercase;margin-bottom:9px}
+        .rec-mieux{color:${C.gold}}
+        .rec-moins{color:${C.red}}
+        .rec-rien{font-size:12px;color:${C.text4};padding:2px 0}
+
+        /* Une ligne de mouvement : le nom, la valeur, ce qu'elle valait, et
+           l'écart. Quatre colonnes et pas une de plus — un tableau qui
+           explique se lit moins bien qu'un tableau qui montre. */
+        .rec-mouv{display:grid;grid-template-columns:1fr auto;gap:1px 10px;
+                  padding:7px 0;border-bottom:1px solid ${C.border}}
+        .rec-mouv:last-child{border-bottom:none}
+        .rec-mouv > span{font-size:12.5px;color:${C.text2};font-weight:600;min-width:0}
+        .rec-mouv > b{font-size:13.5px;font-weight:800;color:${C.text};
+                      font-variant-numeric:tabular-nums;text-align:right}
+        .rec-mouv > i{font-size:11px;font-style:normal;color:${C.text4}}
+        .rec-mouv > .rec-delta{text-align:right}
+
+        .rec-pied{margin-top:12px;padding-top:10px;border-top:1px solid ${C.border};
+                  font-size:11px;line-height:1.5;color:${C.text4}}
+
+        .rec-groupe{margin-top:14px}
+        .rec-groupe-titre{font-size:10.5px;font-weight:700;letter-spacing:.5px;
+                          text-transform:uppercase;color:${C.text4};margin-bottom:5px}
+        .rec-ligne{display:grid;grid-template-columns:1fr auto auto auto;gap:10px;
+                   align-items:baseline;padding:6px 0;border-bottom:1px solid ${C.border}}
+        .rec-ligne:last-child{border-bottom:none}
+        .rec-nom{font-size:12.5px;color:${C.text2};font-weight:600;min-width:0}
+        .rec-nom i{font-style:normal;font-size:10.5px;color:${C.text4}}
+        .rec-ligne > b{font-size:13px;font-weight:800;color:${C.text};font-variant-numeric:tabular-nums}
+        .rec-avant{font-size:11.5px;color:${C.text4};font-variant-numeric:tabular-nums}
+        .rec-delta{font-size:11.5px;font-weight:700;white-space:nowrap;min-width:54px;text-align:right}
+        .rec-delta-haut{color:${C.gold}}
+        .rec-delta-bas{color:${C.red}}
+        .rec-delta-nc{color:${C.text4}}
+
         .croix-choix{display:grid;grid-template-columns:1fr auto 1fr;gap:8px;align-items:center}
         .croix-et{font-size:12px;font-weight:700;color:${C.text4};padding:0 2px}
         .croix-quand{display:flex;gap:6px;margin-top:10px}
@@ -3288,6 +3341,318 @@ const CarteLien = ({ l }) => {
   );
 };
 
+// ─── LE RÉCAP : UNE SEMAINE, UN MOIS ───────────────────────────────
+// « Tous les combien de temps ? » — la question de Nour, et la réponse est :
+// il n'y a rien à déclencher. Le récap est RECALCULÉ à l'ouverture, comme le
+// jardin. Rien n'est stocké, donc rien à migrer, rien à réparer si la règle
+// change, et surtout aucun « instantané » qui se désynchronise dès qu'on
+// corrige une journée passée. Une semaine de novembre consultée en mars sera
+// la vraie semaine de novembre, pas ce qu'on en avait cru en novembre.
+//
+// TOUT EST EN MOYENNE PAR JOUR, jamais en total — sauf les comptages, qui
+// sont marqués comme tels. La semaine en cours a trois jours, celle d'avant
+// en a sept : comparer des totaux ferait reculer toutes les mesures du
+// lundi au samedi, chaque semaine, mécaniquement.
+
+// Les jours d'une semaine lundi→dimanche contenant `dk`.
+const semaineDe = (dk) => {
+  const lundi = addDays(dk, -dowMon(dk));
+  return Array.from({ length: 7 }, (_, i) => addDays(lundi, i));
+};
+// Les jours du mois calendaire contenant `dk`.
+const moisDe = (dk) => {
+  const d = parseDate(dk);
+  return monthRange(d.getFullYear(), d.getMonth());
+};
+
+// Une mesure du récap : son identité, son monde, et le `sens` qui dit si
+// monter est un progrès. Voir comparerPeriodes dans stats.js.
+function mesuresPeriode({ jours, habits, completions, journal, workSess, sportLog, finance, health, streaks, score }) {
+  const out = [];
+  const suivi = (d) => {
+    const c = completions?.[d];
+    return (c && Object.values(c).some(Boolean)) || !!journal?.[d];
+  };
+  const jSuivis = jours.filter(suivi);
+  const H = health || {};
+
+  const n1   = (x) => Math.round(x * 10) / 10;
+  const hhmm = (x) => `${Math.floor(x)} h ${String(Math.round((x % 1) * 60)).padStart(2, "0")}`;
+
+  // `src` par défaut : les jours SUIVIS. Une journée où Nour n'a pas ouvert
+  // l'application n'est pas une journée à zéro, c'est une journée sans
+  // mesure — la même règle que le jardin.
+  const add = (id, label, monde, sens, fmt, fn, src = jSuivis, extra = {}) => {
+    const v = src.map(fn).filter(x => x != null && isFinite(x));
+    if (!v.length) return;
+    out.push({ id, label, monde, sens, fmt, val: moy(v), n: v.length, ...extra });
+  };
+  // Un comptage : il vaut pour la période entière, pas par jour. On garde
+  // `n` égal au nombre de jours écoulés pour que la comparaison reste
+  // possible, et on le marque pour que l'écran le dise.
+  const compte = (id, label, monde, sens, val, suffixe = "j") => {
+    out.push({ id, label, monde, sens, val, n: jours.length, estCompte: true,
+               fmt: (x) => `${Math.round(x)}${suffixe ? " " + suffixe : ""}` });
+  };
+
+  // ── Repères de la période ────────────────────────────────────────────────
+  compte("suivis", "Jours suivis", "repere", 1, jSuivis.length);
+  compte("bons",   "Jours ≥ 70 %", "repere", 1, jSuivis.filter(d => score(d).pct >= 70).length);
+
+  // ── Ce qu'il décide ──────────────────────────────────────────────────────
+  add("score", "Score du jour", "conduite", 1, v => `${Math.round(v)} %`, d => score(d).pct);
+  for (const cat of Object.keys(CATS)) {
+    add("score_" + cat, `Score ${cat}`, "conduite", 1, v => `${Math.round(v)} %`, d => {
+      const comp = completions?.[d] || {};
+      const app = habits.filter(h => h.cat === cat && countsOn(h, d, completions));
+      if (!app.length) return null;
+      const t = app.reduce((a, h) => a + (h.nn ? 2 : 1), 0);
+      const f = app.reduce((a, h) => a + (comp[h.id] ? (h.nn ? 2 : 1) : 0), 0);
+      return t ? (f / t) * 100 : null;
+    });
+  }
+  const wByDay = {};
+  for (const w of workSess || []) wByDay[w.date] = (wByDay[w.date] || 0) + (w.duration || 0);
+  add("deep", "Travail profond", "conduite", 1, v => `${Math.round(v)} min/j`, d => wByDay[d] || 0);
+  const spByDay = {};
+  for (const w of sportLog || []) spByDay[w.date] = (spByDay[w.date] || 0) + (Number(w.duration) || 0);
+  add("sport", "Sport", "conduite", 1, v => `${Math.round(v)} min/j`, d => spByDay[d] || 0);
+
+  // L'abstinence : la série au dernier jour de la période, et les ruptures
+  // tombées dedans. Une rupture de moins est un progrès, d'où le sens −1.
+  const dernier = jours[jours.length - 1];
+  const ab = serieAbstinence(streaks, dernier);
+  if (ab) {
+    out.push({ id: "abstinence", label: "Série d'abstinence", monde: "conduite", sens: 1,
+               val: ab.actuelle, n: jours.length, fmt: (x) => `${Math.round(x)} j`,
+               estCompte: true, note: "au dernier jour de la période" });
+    compte("chutes", "Ruptures", "conduite", -1,
+           (ab.chutes || []).filter(c => c >= jours[0] && c <= dernier).length, "");
+  }
+
+  // ── Ce qu'il ressent ─────────────────────────────────────────────────────
+  for (const c of CHECKIN) {
+    add("ck_" + c.id, c.l, "ressenti", c.pos ? 1 : -1, v => `${n1(v)} /10`,
+        d => { const x = journal?.[d]?.checkin?.[c.id]; return x == null ? null : Number(x); }, jours);
+  }
+
+  // ── Ce que mesure la montre ──────────────────────────────────────────────
+  add("sommeil", "Sommeil", "corps", 1, hhmm, d => { const m = H[d]?.sleepMin; return m == null ? null : m / 60; }, jours);
+  add("eveil", "Éveil nocturne", "corps", -1, v => `${Math.round(v)} min`, d => H[d]?.awakeMin ?? null, jours);
+  add("lever", "Heure de réveil", "corps", 0, hhmm, d => {
+    const e = H[d]?.sleepEnd; if (!e) return null;
+    const t = new Date(e); if (isNaN(t)) return null;
+    return t.getHours() + t.getMinutes() / 60;
+  }, jours);
+  add("pas", "Pas", "corps", 1, v => `${Math.round(v).toLocaleString("fr-FR")} /j`, d => H[d]?.steps ?? null, jours);
+  add("kcal", "Énergie active", "corps", 1, v => `${Math.round(v)} kcal/j`, d => H[d]?.activeKcal ?? null, jours);
+  add("exo", "Minutes d'exercice", "corps", 1, v => `${Math.round(v)} min/j`, d => H[d]?.exerciseMin ?? null, jours);
+  add("fcrepos", "FC au repos", "corps", -1, v => `${Math.round(v)} bpm`, d => H[d]?.restingHr ?? null, jours);
+  add("hrv", "Variabilité cardiaque", "corps", 1, v => `${Math.round(v)} ms`, d => H[d]?.hrv ?? null, jours);
+  add("resp", "Fréquence respiratoire", "corps", 0, v => `${n1(v)} /min`, d => H[d]?.respRate ?? null, jours);
+  add("spo2", "Oxygène du sang", "corps", 1, v => `${n1(v)} %`, d => H[d]?.spo2 ?? null, jours);
+
+  // ── L'argent ─────────────────────────────────────────────────────────────
+  const dep = {};
+  for (const t of finance || []) if (t.type === "expense" && t.date) dep[t.date] = (dep[t.date] || 0) + (Number(t.amount) || 0);
+  const aDesDepenses = jours.some(d => dep[d] != null);
+  if (aDesDepenses) add("depenses", "Dépenses", "argent", -1,
+    v => `${v >= 10 ? Math.round(v) : Math.round(v * 10) / 10} €/j`.replace(".", ","),
+    d => dep[d] || 0, jours);
+
+  return out;
+}
+
+const MONDES_RECAP = [
+  ["repere",   "La période"],
+  ["conduite", "Ce que je fais"],
+  ["ressenti", "Ce que je ressens"],
+  ["corps",    "Ce que mesure la montre"],
+  ["argent",   "Argent"],
+];
+
+// Une flèche, un écart, une couleur. L'or dit « mieux », le rouge « moins
+// bien », et le gris « ça a bougé mais je ne juge pas » (l'heure de réveil).
+const DeltaRecap = ({ l }) => {
+  if (!l.comparable) {
+    return <span className="rec-delta rec-delta-nc" title={
+      l.avantVal == null ? "rien à comparer sur la période précédente"
+                         : `moins de ${RECAP_MIN_JOURS} jours mesurés d'un côté`}>—</span>;
+  }
+  if (l.delta === 0) return <span className="rec-delta rec-delta-nc">=</span>;
+  const cls = l.mieux === true ? "rec-delta-haut" : l.mieux === false ? "rec-delta-bas" : "rec-delta-nc";
+  const signe = l.delta > 0 ? "↗" : "↘";
+  // Trois façons de dire l'écart, et le pourcentage n'est la bonne que dans
+  // un cas sur trois :
+  //   — un comptage (jours suivis, ruptures) se dit en clair : « 1 j de plus »
+  //     veut dire quelque chose, « +9 % » sur douze jours, non ;
+  //   — partir de zéro n'a pas de pourcentage, et « +1461 % » sur des
+  //     dépenses de 0,47 €/j est un chiffre juste et illisible ;
+  //   — au-delà du triple, « ×4 » se lit, « +300 % » se calcule.
+  const ecart = (l.estCompte || l.depuisZero)
+    ? l.fmt(Math.abs(l.delta))
+    : Math.abs(l.rel) >= 3
+      ? `\u00d7${Math.round((Math.abs(l.val) / Math.abs(l.avantVal)) * 10) / 10}`.replace(".", ",")
+      : `${Math.abs(Math.round(l.rel * 100))} %`;
+  return <span className={`rec-delta ${cls}`}>{signe} {ecart}</span>;
+};
+
+function RecapSection({ habits, completions, journal, workSess, sportLog, finance, health, streaks, score, activeDayKey }) {
+  const [echelle, setEchelle] = useState("semaine");   // semaine | mois
+  const [recul, setRecul] = useState(0);               // 0 = période en cours
+  const [toutVoir, setToutVoir] = useState(false);
+
+  // L'ancre est le JOUR ACTIF, pas la date du calendrier — comme partout
+  // ailleurs. C'est sur le jour actif que les habitudes sont cochées ; si
+  // Nour a pris du retard, « cette semaine » au calendrier serait vide.
+  const ancre = activeDayKey || todayStr();
+
+  const R = useMemo(() => {
+    const decale = (dk, n) => echelle === "semaine"
+      ? addDays(dk, n * 7)
+      : (() => { const d = parseDate(dk); d.setDate(1); d.setMonth(d.getMonth() + n); return d.toISOString().split("T")[0]; })();
+    const bornes = (dk) => (echelle === "semaine" ? semaineDe : moisDe)(dk);
+
+    const refA = decale(ancre, -recul);
+    const jours = bornes(refA);
+    const joursAvant = bornes(decale(refA, -1));
+
+    // La période en cours n'est pas finie : on ne compte que les jours
+    // écoulés. Sinon la semaine commence chaque lundi par un effondrement.
+    const fin = jours.filter(d => d <= ancre);
+    const enCours = fin.length > 0 && fin.length < jours.length;
+    const ecoules = fin.length ? fin : jours;
+
+    const arg = { habits, completions, journal, workSess, sportLog, finance, health, streaks, score };
+    const a = mesuresPeriode({ ...arg, jours: ecoules });
+    const b = mesuresPeriode({ ...arg, jours: joursAvant });
+    return { ...comparerPeriodes(a, b), jours, ecoules, joursAvant, enCours,
+             vide: ecoules.length === 0 };
+  }, [echelle, recul, ancre, habits, completions, journal, workSess, sportLog, finance, health, streaks, score]);
+
+  const titre = (() => {
+    const d = R.ecoules[0] || R.jours[0];
+    if (echelle === "mois") {
+      const t = parseDate(d).toLocaleDateString("fr-FR", { month: "long", year: "numeric" });
+      return t.charAt(0).toUpperCase() + t.slice(1);
+    }
+    return `Semaine du ${fmtShort(R.jours[0])} au ${fmtShort(R.jours[6])}`;
+  })();
+
+  const suivis = R.lignes.find(l => l.id === "suivis");
+  const parMonde = MONDES_RECAP
+    .map(([m, lab]) => [lab, R.lignes.filter(l => l.monde === m)])
+    .filter(([, l]) => l.length);
+  const bouge = R.hausses.length + R.baisses.length;
+
+  return (
+    <div>
+      <div className="section-titre">Récap</div>
+
+      <Card>
+        {/* Deux échelles, et deux seulement. La semaine pour corriger le tir,
+            le mois pour voir une tendance : entre les deux il n'y a rien à
+            apprendre, et au-delà c'est le moteur de liens qui prend le
+            relais. */}
+        <div className="seg" style={{marginBottom:12}}>
+          <div className="seg-thumb" style={{
+            left: `calc(3px + (100% - 6px) * ${echelle === "mois" ? 0.5 : 0})`,
+            width: "calc((100% - 6px) / 2)",
+          }}/>
+          <button className={`seg-item ${echelle === "semaine" ? "on" : ""}`}
+            onClick={() => { setEchelle("semaine"); setRecul(0); }}>Semaine</button>
+          <button className={`seg-item ${echelle === "mois" ? "on" : ""}`}
+            onClick={() => { setEchelle("mois"); setRecul(0); }}>Mois</button>
+        </div>
+
+        <div className="rec-nav">
+          <button onClick={() => setRecul(r => r + 1)} aria-label="Période précédente">
+            <Icon name="chevL" size={15}/>
+          </button>
+          <div>
+            <b>{titre}</b>
+            <span>
+              {R.vide ? "aucun jour écoulé"
+                : <>{suivis ? `${Math.round(suivis.val)} jour${suivis.val > 1 ? "s" : ""} suivi${suivis.val > 1 ? "s" : ""}` : ""}
+                   {" sur "}{R.ecoules.length} {R.enCours ? "écoulés · en cours" : ""}</>}
+            </span>
+          </div>
+          <button onClick={() => setRecul(r => Math.max(0, r - 1))} disabled={recul === 0}
+            aria-label="Période suivante"><Icon name="chevR" size={15}/></button>
+        </div>
+      </Card>
+
+      {/* CE QUI A BOUGÉ, avant le tableau. Un tableau de vingt lignes ne se
+          lit pas : ce qu'on veut savoir en l'ouvrant, c'est où regarder. */}
+      {bouge > 0 ? (
+        <Card style={{marginTop:12}}>
+          <div className="rec-cols">
+            <div>
+              <div className="rec-col-titre rec-mieux">Ce qui a progressé</div>
+              {R.hausses.length
+                ? R.hausses.slice(0, 5).map(l => <LigneRecap key={l.id} l={l}/>)
+                : <div className="rec-rien">Rien de net cette fois.</div>}
+            </div>
+            <div>
+              <div className="rec-col-titre rec-moins">Ce qui a reculé</div>
+              {R.baisses.length
+                ? R.baisses.slice(0, 5).map(l => <LigneRecap key={l.id} l={l}/>)
+                : <div className="rec-rien">Rien n'a reculé.</div>}
+            </div>
+          </div>
+          <div className="rec-pied">
+            Comparé {echelle === "semaine" ? "à la semaine" : "au mois"} d'avant
+            ({fmtShort(R.joursAvant[0])} – {fmtShort(R.joursAvant[R.joursAvant.length - 1])}).
+            Tout est en moyenne par jour, sauf les comptages : une période en cours
+            serait sinon toujours perdante.
+          </div>
+        </Card>
+      ) : (
+        <Card style={{marginTop:12}}>
+          <div style={{fontSize:12.5,color:C.text3,lineHeight:1.55}}>
+            Rien à comparer pour l'instant : il faut au moins {RECAP_MIN_JOURS} jours
+            mesurés de chaque côté. Le tableau ci-dessous montre quand même ce que
+            vaut la période.
+          </div>
+        </Card>
+      )}
+
+      {/* LE TABLEAU, replié. Il est là pour vérifier, pas pour être lu. */}
+      <Card style={{marginTop:12}}>
+        <button className="lien-plus" onClick={() => setToutVoir(v => !v)}>
+          <Icon name={toutVoir ? "chevD" : "chevR"} size={12}/>
+          {toutVoir ? "Masquer le détail" : `Voir les ${R.lignes.length} mesures`}
+        </button>
+        {toutVoir && parMonde.map(([lab, lignes]) => (
+          <div key={lab} className="rec-groupe">
+            <div className="rec-groupe-titre">{lab}</div>
+            {lignes.map(l => (
+              <div key={l.id} className="rec-ligne">
+                <span className="rec-nom">
+                  {l.label}
+                  {!l.estCompte && l.n < RECAP_MIN_JOURS && <i> · {l.n} j seulement</i>}
+                </span>
+                <b>{l.fmt(l.val)}</b>
+                <span className="rec-avant">{l.avantVal != null ? l.fmt(l.avantVal) : "—"}</span>
+                <DeltaRecap l={l}/>
+              </div>
+            ))}
+          </div>
+        ))}
+      </Card>
+    </div>
+  );
+}
+
+const LigneRecap = ({ l }) => (
+  <div className="rec-mouv">
+    <span>{l.label}</span>
+    <b>{l.fmt(l.val)}</b>
+    <i>avant {l.fmt(l.avantVal)}</i>
+    <DeltaRecap l={l}/>
+  </div>
+);
+
 // ─── CE QUI MANQUE ENCORE ────────────────────────────────────────
 // Une mesure écartée disparaît sans un mot : la page répond « aucun lien »
 // à une question qu'elle n'a jamais pu poser. Nour demande si son sommeil
@@ -3797,9 +4162,13 @@ function AnalyseTab({habits, completions, body, workSess, score, habitRateRange,
         </div>
       </PageHero>
 
-      {/* Ce que je remarque : avant le tableau de bord, parce que c'est la
-          seule partie de la page qui réponde à « qu'est-ce qui marche ».
-          Le reste dit ce qui s'est passé. */}
+      {/* Le récap d'abord : « comment ça va en ce moment ». Puis les liens,
+          « qu'est-ce qui marche ». Puis le reste, qui dit ce qui s'est passé. */}
+      <RecapSection habits={habits} completions={completions} journal={journal}
+                    workSess={workSess} sportLog={sportLog} finance={finance}
+                    health={health} streaks={streaks} score={score}
+                    activeDayKey={activeDayKey}/>
+
       <LiensSection habits={habits} completions={completions} journal={journal}
                     workSess={workSess} finance={finance} health={health}
                     streaks={streaks} sportLog={sportLog} score={score}
@@ -5861,11 +6230,22 @@ const calcAbstinence = (st, jour) => {
   return { debut, chutes, series, actuelle, record, moyenne, depuis: ancre, ruptures: chutes.length };
 };
 
+// ATTENTION, et deux appels s'y sont déjà trompés en silence : `calcAbstinence`
+// prend la SÉRIE (`{debut, chutes}`), pas le document `streaks` qui la
+// contient. Passé le document, elle ne trouvait pas `debut`, rendait null, et
+// la mesure disparaîssait des analyses sans le moindre message — la série
+// d'abstinence n'a donc jamais été croisée avec quoi que ce soit, alors que
+// c'est précisément une des questions de Nour.
+//
+// D'où ces deux accesseurs : ils prennent le DOCUMENT et font le déballage.
+// Tout ce qui lit `streaks` passe par eux.
+const serieAbstinence = (streaks, jour) => calcAbstinence(streaks?.abstinence, jour);
+
 // La longueur de série à une date quelconque — c'est cette fonction que lit
 // le moteur de corrélations, pour pouvoir répondre à « est-ce que ça joue sur
 // la prière, sur le sommeil, sur l'humeur ».
-const abstinenceAu = (st, jour) => {
-  const a = calcAbstinence(st, jour);
+const abstinenceAu = (streaks, jour) => {
+  const a = serieAbstinence(streaks, jour);
   return a ? a.actuelle : null;
 };
 

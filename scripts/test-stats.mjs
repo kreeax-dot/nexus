@@ -13,7 +13,8 @@
  * Le générateur aléatoire est à graine fixe : un test qui passe une fois sur
  * deux ne sert à rien.
  */
-import { trouverLiens, croiser, partielle, coupe, pearson, pDeR, sansTendance } from "../src/stats.js";
+import { trouverLiens, croiser, partielle, coupe, comparerPeriodes, RECAP_MIN_JOURS,
+         pearson, pDeR, sansTendance } from "../src/stats.js";
 
 // Mulberry32 — court, correct, et surtout reproductible.
 const rng = (graine) => () => {
@@ -258,6 +259,44 @@ const lien = (res, a, b) => res.liens.find(l =>
     !!b && b.hautN === 3 && b.basN === 2, b ? `${b.hautN} / ${b.basN}` : "null");
   verifie("et sans le drapeau binaire elle ne se couperait pas",
     coupe([1,1,1,0,0], [10,10,10,2,2], false) === null);
+}
+
+// ── 12. LE RÉCAP : COMPARER DEUX PÉRIODES ────────────────────────────
+// Ce qui se voit à l'écran, ce n'est pas le chiffre : c'est la flèche et sa
+// couleur. Une flèche du mauvais côté est pire que pas de flèche du tout.
+{
+  const m = (id, val, n, sens, extra = {}) =>
+    ({ id, label: id, monde: "corps", sens, val, n, fmt: (v) => String(v), ...extra });
+
+  const r = comparerPeriodes(
+    [m("sommeil", 7.5, 7, 1), m("tension", 3.0, 7, -1), m("pas", 8200, 7, 1),
+     m("lever", 8.0, 7, 0), m("deep", 40, 7, 1), m("neuf", 5, 7, 1)],
+    [m("sommeil", 6.5, 7, 1), m("tension", 4.5, 7, -1), m("pas", 8100, 7, 1),
+     m("lever", 7.0, 7, 0), m("deep", 0, 7, 1)]);
+  const L = (id) => r.lignes.find(l => l.id === id);
+
+  verifie("dormir plus est compt\u00e9 comme un progr\u00e8s", L("sommeil").mieux === true);
+  // Le piège : la tension BAISSE, et c'est exactement ce qu'on veut.
+  verifie("une tension qui baisse est un progr\u00e8s, pas un recul",
+    L("tension").mieux === true && L("tension").delta < 0);
+  verifie("une mesure qu'on ne juge pas n'a ni progr\u00e8s ni recul", L("lever").mieux === null);
+  verifie("+1 % n'est pas un mouvement",
+    !r.hausses.some(l => l.id === "pas") && !r.baisses.some(l => l.id === "pas"));
+  verifie("passer de z\u00e9ro \u00e0 quelque chose est le plus gros mouvement",
+    r.hausses[0]?.id === "deep" && r.hausses[0].depuisZero === true);
+  verifie("une mesure absente avant n'est pas comparable", L("neuf").comparable === false);
+
+  // Trop peu de jours d'un côté : une nuit contre trente ne se compare pas.
+  const peu = comparerPeriodes([m("sommeil", 9, 1, 1)], [m("sommeil", 6, 30, 1)]);
+  verifie(`moins de ${RECAP_MIN_JOURS} jours d'un c\u00f4t\u00e9 : aucune comparaison`,
+    peu.lignes[0].comparable === false && peu.hausses.length === 0);
+
+  // L'ordre : le plus gros mouvement en premier, toutes unités confondues.
+  const ordre = comparerPeriodes(
+    [m("a", 11, 7, 1), m("b", 20, 7, 1)],
+    [m("a", 10, 7, 1), m("b", 10, 7, 1)]);
+  verifie("les mouvements sont class\u00e9s par ampleur relative, pas absolue",
+    ordre.hausses[0].id === "b", ordre.hausses.map(l => l.id).join(" > "));
 }
 
 console.log(echecs ? `\n✗ ${echecs} test(s) en échec` : "\n✓ tout passe");

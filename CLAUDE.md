@@ -422,6 +422,41 @@ Deux habitudes cochées dans la même séance sont fortement liées sans rien
 apprendre : elles ne sont pas cachées, mais passent après les liens qui
 traversent deux domaines.
 
+## Le récap (haut de l'onglet Analyse)
+
+Une semaine ou un mois, comparé au précédent. Répond à la question de Nour
+« tous les combien de temps il fait les analyses » : **il n'y a rien à
+déclencher**, tout est recalculé à l'ouverture, comme le jardin. Rien n'est
+stocké — donc rien à migrer, et une semaine de novembre consultée en mars
+sera la vraie semaine de novembre, pas ce qu'on en avait cru sur le moment.
+
+Quatre décisions à ne pas défaire :
+
+- **Tout est en moyenne PAR JOUR**, jamais en total, sauf les comptages
+  (jours suivis, jours ≥ 70 %, ruptures) qui portent `estCompte`. La semaine
+  en cours a trois jours, celle d'avant en a sept : des totaux feraient
+  reculer toutes les mesures du lundi au samedi, chaque semaine,
+  mécaniquement. Les jours non écoulés sont exclus et la période est marquée
+  « en cours ».
+- **Chaque mesure porte un `sens`** : +1 quand monter est un progrès, −1
+  quand c'est descendre (tension, éveil nocturne, FC au repos, dépenses,
+  ruptures), 0 quand on ne juge pas (heure de réveil). Sans lui, « tension
+  4,2 → 3,1 » s'afficherait en rouge alors que c'est exactement le but.
+- **Trois jours mesurés de chaque côté au minimum** (`RECAP_MIN_JOURS`). Une
+  moyenne de sommeil sur une nuit comparée à une moyenne sur trente donne un
+  écart juste et mensonger.
+- **L'écart se dit de trois façons**, et le pourcentage n'est le bon que dans
+  un cas : en clair pour un comptage (« 1 j », pas « +9 % »), dans l'unité de
+  la mesure quand on partait de zéro, en « ×15,6 » au-delà du triple.
+
+Le classement se fait sur la variation RELATIVE : c'est la seule façon de
+mettre dans la même liste +1 sur une note de 0 à 10 et +1000 pas.
+
+Le bloc mensuel qui existait déjà plus bas (régularité, catégories,
+habitudes) n'est pas touché : il compare les HABITUDES d'un mois à l'autre.
+Le récap, lui, met côte à côte les quatre mondes — c'est ce que Nour
+demandait (« est-ce que mon sommeil a de l'impact fort sur mon travail »).
+
 ## Les compteurs de série (`streaks`)
 
 `{abstinence: {debut, chutes:[dates]}}`. On stocke **la liste des chutes, pas
@@ -430,6 +465,15 @@ liste se recalcule toujours juste. Une chute n'efface pas le record — c'est
 tout l'intérêt. La carte est sur l'accueil, sous les routines : une série ne
 vit que si on la voit tous les jours. La longueur de série alimente le moteur
 d'associations (`abstinenceAu`).
+
+**Piège, et il a déjà mordu deux fois :** `calcAbstinence` prend la SÉRIE
+(`{debut, chutes}`), pas le document `streaks` qui la contient. Passé le
+document, elle ne trouve pas `debut`, rend `null`, et la mesure disparaît des
+analyses **sans le moindre message**. La série n'a donc jamais été croisée
+avec rien jusqu'au 7 décembre 2026. Tout ce qui lit `streaks` passe désormais
+par `serieAbstinence(streaks, jour)` ou `abstinenceAu(streaks, jour)`, qui
+font le déballage ; ne pas appeler `calcAbstinence` directement depuis un
+endroit qui a le document.
 
 ## Routines temporaires
 
@@ -552,8 +596,11 @@ restauration ne doit jamais pouvoir partir toute seule.
   **fermée depuis le 2 novembre 2026**, remplacée par la Google Health API,
   dont les autorisations sont « restreintes » et demandent une vérification
   Google. Les anciens jetons ne sont pas réutilisables.
-- **Récaps hebdomadaires et mensuels** qui relient sommeil, sport, humeur et
-  habitudes sur la durée — c'est là que les notes du soir prennent leur sens.
+- **Un commentaire d'IA sur le récap** : les chiffres et les comparaisons
+  sont faits et justes ; ce qui manque, c'est la phrase qui les relie. À ne
+  brancher qu'après une clé payante (le gratuit est à une réponse toutes les
+  45 secondes) et à conserver par période, sinon chaque ouverture rebrûle du
+  quota pour redire la même chose.
 
 ## Note sur la machine précédente
 

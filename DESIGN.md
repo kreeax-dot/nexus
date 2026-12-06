@@ -182,6 +182,15 @@ Champs de saisie à **16 px minimum** : en dessous, iOS zoome à la saisie.
   Les barres sont **relatives l'une à l'autre**, pas à un maximum absolu —
   ce qu'on compare, c'est l'écart entre les deux groupes.
 
+- **Le récap** (`.rec-*`, en haut d'Analyse) — un segment Semaine / Mois, une
+  navigation ‹ ›, puis **deux colonnes avant tout tableau** : ce qui a
+  progressé en or, ce qui a reculé en rouge. C'est l'ordre qui compte : un
+  tableau de vingt lignes ne se lit pas, et ce qu'on veut savoir en ouvrant
+  la page, c'est où regarder. Le détail complet est derrière un « Voir les
+  N mesures » — il est là pour vérifier, pas pour être lu.
+  La couleur suit le `sens` de la mesure, pas le signe de l'écart : une
+  tension qui baisse est **or**.
+
 - **« Croiser deux mesures »** (`.croix-*`, sous les cartes) — deux listes
   groupées par monde, un segment même jour / la veille, puis la réponse. Elle
   s'ouvre par un **verdict en un mot** (Net, Visible, Une tendance, Rien de
