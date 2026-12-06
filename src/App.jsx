@@ -1,4 +1,8 @@
 import { Fragment, useId, useState, useEffect, useRef, useCallback, useMemo } from "react";
+// Le calcul des associations vit à part : c'est la seule partie de
+// l'application qu'on ne peut pas vérifier en regardant l'écran, donc la
+// seule qui a des tests (node scripts/test-stats.mjs).
+import { moy, trouverLiens, LIENS_MIN_JOURS } from "./stats.js";
 import { initializeApp } from "firebase/app";
 import {
   initializeFirestore, persistentLocalCache, persistentMultipleTabManager,
@@ -31,9 +35,14 @@ try {
   db = initializeFirestore(app, {});
 }
 const UID = "ndz_nexus";
+// La liste sert au diagnostic de démarrage ET à la sauvegarde
+// (scripts/backup.mjs la relit dans ce fichier). « health » y manquait : la
+// montre écrivait des nuits que la sauvegarde ne ramassait pas — c'est
+// justement la donnée qu'on ne peut pas ressaisir à la main.
 const DATA_KEYS = [
   "habits","completions","tasks","projects","body","work","journal",
   "profile","sports","goals","activeDay","personalRoutines","notes","finance",
+  "health","streaks",
 ];
 
 // One-time boot diagnostic — visible in DevTools so we can verify we're
@@ -244,6 +253,7 @@ const ICONS = {
   dumbbell: <><path d="M6.5 6.5L17.5 17.5"/><path d="M21 21l-1-1M3 3l1 1"/><path d="M18 22l4-4"/><path d="M2 6l4-4"/><path d="M3 10l7-7 4 4-7 7-4-4z"/><path d="M14 21l7-7-4-4-7 7 4 4z"/></>,
   mic: <><path d="M12 1a3 3 0 0 0-3 3v8a3 3 0 0 0 6 0V4a3 3 0 0 0-3-3z"/><path d="M19 10v2a7 7 0 0 1-14 0v-2"/><line x1="12" y1="19" x2="12" y2="23"/><line x1="8" y1="23" x2="16" y2="23"/></>,
   send: <><line x1="22" y1="2" x2="11" y2="13"/><polygon points="22 2 15 22 11 13 2 9 22 2"/></>,
+  shield: <path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"/>,
   sprout: <><path d="M12 21V11"/><path d="M12 11C12 11 11 4 4 4c0 6 5 7 8 7z"/><path d="M12 13c0 0 .6-5 6-5 0 4.6-3.6 5-6 5z"/></>,
   sortDesc: <><line x1="11" y1="5" x2="20" y2="5"/><line x1="11" y1="12" x2="17" y2="12"/><line x1="11" y1="19" x2="14" y2="19"/><polyline points="3 8 6 5 9 8"/><line x1="6" y1="5" x2="6" y2="19"/></>,
 };
@@ -384,6 +394,13 @@ const monthRange = (year, month) => {
 // universally visible. Past days are NEVER mutated by these checks — they
 // always evaluate against the same stored history.
 const isActiveOn = (h, dk) => {
+  // Une routine temporaire : « réviser le code VTC jusqu'à l'examen de
+  // janvier ». Elle s'arrête toute seule le jour dit, et c'est tout —
+  // rien à supprimer, rien à barrer. Le passé reste vrai : en mars on
+  // pourra toujours voir qu'elle a été tenue 18 jours sur 20 en décembre.
+  // C'est la même mécanique que la pause (activeRanges), sauf que la date
+  // est connue d'avance, donc on n'a pas à y penser le jour venu.
+  if (h.until && dk > h.until) return false;
   if (Array.isArray(h.activeRanges) && h.activeRanges.length > 0) {
     return h.activeRanges.some(r => dk >= r.from && (!r.to || dk <= r.to));
   }
@@ -877,13 +894,18 @@ export default function App() {
   const [notes, setNotes, nt_rdy] = useFS("notes", []);
   // Personal finance — transactions {id, type:"income"|"expense", amount, category, date, note}
   const [finance, setFinance, fin_rdy] = useFS("finance", []);
+  // Les compteurs « depuis combien de jours » : on stocke la date de départ
+  // et la liste des ruptures, jamais le compteur lui-même — il se recalcule.
+  // Le document est une map pour pouvoir en accueillir d'autres plus tard
+  // sans migration.
+  const [streaks, setStreaks, str_rdy] = useFS("streaks", {abstinence:{debut:null, chutes:[]}});
   // Les mesures de la montre, déposées par /api/health. L'application ne les
   // écrit JAMAIS — elle ne fait que les lire. C'est ce qui garantit qu'une
   // écriture de l'app ne peut pas effacer une nuit enregistrée par le
   // raccourci (useFS réécrit le document entier, sans fusion).
   const [health] = useFS("health", {});
 
-  const ready = h_rdy && c_rdy && t_rdy && pr_rdy && b_rdy && w_rdy && j_rdy && p_rdy && sl_rdy && g_rdy && adk_rdy && prr_rdy && nt_rdy && fin_rdy;
+  const ready = h_rdy && c_rdy && t_rdy && pr_rdy && b_rdy && w_rdy && j_rdy && p_rdy && sl_rdy && g_rdy && adk_rdy && prr_rdy && nt_rdy && fin_rdy && str_rdy;
 
   const nHabits = useMemo(()=> (habits||[]).map(h => ({...h, cat: normCat(h.cat)})), [habits]);
 
@@ -1013,6 +1035,7 @@ export default function App() {
     persRoutines, setPersRoutines,
     notes, setNotes,
     finance, setFinance,
+    streaks, setStreaks,
     health,
   };
 
@@ -1564,6 +1587,55 @@ export default function App() {
         .jardin-regle b{color:${C.text}}
         @media (prefers-reduced-motion:reduce){ .ciel-pluie{animation:none} }
 
+        /* ── CE QUE JE REMARQUE ────────────────────────────────────────────
+           Deux colonnes dès qu'il y a la place : les liens se lisent en
+           parallèle, pas en file. Sur téléphone, une seule — une carte
+           coupée en deux ne se lit pas du tout. */
+        .section-titre{
+          font-size:19px;font-weight:800;letter-spacing:-.45px;color:${C.text};
+          margin:4px 2px 10px;
+        }
+        .liens-grille{display:grid;grid-template-columns:1fr;gap:12px;align-items:start}
+        @media (min-width:860px){ .liens-grille{grid-template-columns:1fr 1fr} }
+        .lien-tete{display:flex;align-items:flex-start;gap:10px;margin-bottom:8px}
+        .lien-titre{font-size:14.5px;font-weight:700;color:${C.text};letter-spacing:-.2px;line-height:1.35;flex:1;min-width:0}
+        .lien-tag{
+          flex:0 0 auto;font-size:10.5px;font-weight:700;letter-spacing:.3px;
+          padding:3px 8px;border-radius:${R.pill}px;color:${C.goldD};
+          background:rgba(${GOLD_RGB},.10);border:1px solid rgba(${GOLD_RGB},.22);
+        }
+        .lien-phrase{font-size:12.5px;line-height:1.55;color:${C.text2}}
+        .lien-phrase b{color:${C.text};font-weight:700}
+        /* Les deux barres. Elles sont relatives l'une à l'autre et pas à un
+           maximum absolu : ce qu'on compare, c'est l'écart entre les deux
+           groupes, et c'est lui qui doit sauter aux yeux. */
+        .lien-barres{margin:12px 0 2px;display:flex;flex-direction:column;gap:9px}
+        .lien-barres > div{display:grid;grid-template-columns:1fr auto;gap:2px 10px;align-items:baseline}
+        .lien-barres span{font-size:11.5px;color:${C.text3};font-weight:600;min-width:0}
+        .lien-barres b{font-size:14px;font-weight:800;color:${C.text};font-variant-numeric:tabular-nums}
+        .lien-barres i{
+          grid-column:1 / -1;height:5px;border-radius:99px;display:block;margin-top:3px;
+          background:linear-gradient(90deg, ${C.goldD}, ${C.gold});
+          transition:width .5s var(--spring);
+        }
+        .lien-barres > div:last-child i{background:${C.border2}}
+        .lien-exp{
+          margin-top:12px;font-size:12px;line-height:1.5;color:${C.text2};
+          padding:10px 12px;border-radius:${R.sm}px;
+          background:rgba(${GOLD_RGB},.06);border:1px solid rgba(${GOLD_RGB},.16);
+        }
+        .lien-exp b{color:${C.gold}}
+        .lien-notes{margin:10px 0 0;padding-left:16px;display:flex;flex-direction:column;gap:5px}
+        .lien-notes li{font-size:11.5px;line-height:1.45;color:${C.text4}}
+        .lien-plus{
+          margin-top:10px;background:none;border:none;padding:4px 0;cursor:pointer;
+          font-family:${FONT};font-size:12px;font-weight:600;color:${C.goldD};
+          display:inline-flex;align-items:center;gap:6px;
+        }
+        .nuage{margin-top:8px;padding:10px 4px 2px;border-top:1px solid ${C.border}}
+        .nuage-leg{display:flex;flex-wrap:wrap;gap:4px 14px;margin-top:6px;
+                   font-size:11px;color:${C.text4};font-weight:600}
+
         /* ── Châssis ──────────────────────────────────────────────────────── */
         .growth-app{
           min-height:100vh;background:transparent;color:${C.text};font-family:${FONT};
@@ -1752,7 +1824,7 @@ export default function App() {
 // ═══════════════════════════════════════════════════════════════════════════════
 // TODAY
 // ═══════════════════════════════════════════════════════════════════════════════
-function TodayTab({habits,completions,toggle,activeDayKey,setActiveDayKey,score,body,setJournal,tasks,setTasks,workSess,persRoutines,setPersRoutines,health}) {
+function TodayTab({habits,completions,toggle,activeDayKey,setActiveDayKey,score,body,setJournal,tasks,setTasks,workSess,persRoutines,setPersRoutines,health,streaks,setStreaks}) {
   const [viewDay, setViewDay] = useState(activeDayKey);
   const today = todayStr();
   useEffect(()=>{ setViewDay(activeDayKey); }, [activeDayKey]);
@@ -2192,6 +2264,13 @@ function TodayTab({habits,completions,toggle,activeDayKey,setActiveDayKey,score,
           </Card>
         );
       })}
+      </div>
+
+      {/* Le compteur d'abstinence. Il est ici, sous les routines, et pas dans
+          un onglet à part : une série ne vit que si on la voit tous les jours
+          sans aller la chercher. */}
+      <div style={{marginTop:14}}>
+        <AbstinenceCard streaks={streaks} setStreaks={setStreaks} jour={viewDay}/>
       </div>
 
       {/* (Evening routine inline section removed — popup only.) */}
@@ -2808,7 +2887,374 @@ function monthDaysUpTo(year, month, upToKey) {
   return monthRange(year, month).filter(dk => dk <= upToKey);
 }
 
-function AnalyseTab({habits, completions, body, workSess, score, habitRateRange, habitLifetimeRate, profile, setProfile}) {
+/* ══════════════════════════════════════════════════════════════════════════
+   CE QUE JE REMARQUE — le moteur d'associations
+   ──────────────────────────────────────────────────────────────────────────
+   Un tableau de bord dit ce qui s'est passé. Ça ne dit pas ce qui marche.
+   Ici on croise toutes les mesures deux à deux et on ne garde que les liens
+   qui tiennent debout — pour transformer « j'ai l'impression que je bosse
+   mieux quand je dors » en un chiffre, puis en une expérience à faire.
+
+   ── Pourquoi ce n'est PAS « corrélation = causalité » ─────────────────────
+   Ça ne l'est jamais, et on ne fait pas semblant. Chaque carte dit le sens
+   possible de l'inverse, et propose une expérience : quatorze jours où on
+   pousse une seule variable, puis on compare. C'est la seule façon honnête
+   de passer d'un lien à une cause, et c'est à portée de main.
+
+   ── Trois filtres, et c'est ce qui fait la différence ─────────────────────
+   Croiser trente mesures, c'est près de mille cinq cents tests. À ce
+   compte-là, le hasard seul produit des dizaines de « découvertes ». Donc :
+
+   1. **Correction pour tests multiples** (Benjamini-Hochberg). Sans elle,
+      5 % de mille cinq cents = soixante-quinze liens inventés.
+   2. **Retrait du jour le plus extrême.** Une seule journée bizarre (une
+      nuit blanche, un déménagement) suffit à créer un lien qui n'existe pas.
+      Si le lien meurt quand on l'enlève, il n'était porté que par elle.
+   3. **Retrait de la tendance commune.** Deux choses qui s'améliorent
+      toutes les deux au fil des mois sont corrélées sans avoir de rapport.
+      On enlève la pente du temps des deux côtés avant de reconclure.
+
+   Ce qui survit aux trois est affiché. Le reste est tu — c'est le plus
+   important : cent liens plausibles valent moins que cinq qui tiennent.
+
+   ── Quand ça tourne ───────────────────────────────────────────────────────
+   À chaque ouverture de la page, sur les 90 derniers jours. C'est du calcul
+   local, instantané et gratuit : pas d'IA, pas de quota, pas d'attente, et
+   le même jeu de données donne toujours le même résultat. L'IA, elle, sert
+   à commenter — pas à calculer.
+   ══════════════════════════════════════════════════════════════════════ */
+
+const LIENS_JOURS        = 90;  // fenêtre minimale
+const LIENS_JOURS_MAX    = 365; // on ne remonte jamais plus loin
+const LIENS_SUIVIS_CIBLE = 60;  // on élargit jusqu'à tenir ce nombre de jours suivis
+// LIENS_MIN_JOURS, LIENS_R_MIN et LIENS_FDR vivent dans src/stats.js, avec le
+// calcul qu'ils règlent — et avec les tests qui vérifient qu'ils font ce
+// qu'on croit.
+
+// ─── LES VARIABLES ───────────────────────────────────────────────────────────
+// Tout ce que l'application sait d'une journée, ramené à un nombre par jour.
+// Une variable n'entre dans le jeu que si elle est mesurée assez souvent ET
+// si elle varie : une mesure constante ne peut rien expliquer.
+function variablesQuotidiennes({ habits, completions, journal, workSess, finance, health, streaks, sportLog, score, jours }) {
+  const out = [];
+  const suivi = (d) => {
+    const c = completions?.[d];
+    return (c && Object.values(c).some(Boolean)) || !!journal?.[d];
+  };
+  const ajoute = (id, label, unite, fmt, vals, extra = {}) => {
+    const n = Object.keys(vals).length;
+    if (n < LIENS_MIN_JOURS) return;
+    const arr = Object.values(vals);
+    const niveaux = new Set(arr);
+    if (niveaux.size < 2) return;                 // constante : elle n'explique rien
+    // Une habitude vaut 0 ou 1 : c'est une variable parfaitement valable (la
+    // corrélation revient à comparer les deux groupes), à condition que les
+    // deux cas existent vraiment. Une habitude cochée trois fois sur soixante
+    // jours ne porte aucune information, elle porte trois anecdotes.
+    if (niveaux.size === 2) {
+      const [a0] = [...niveaux];
+      const k = arr.filter(v => v === a0).length;
+      const rare = Math.min(k, n - k);
+      if (rare < 8) return;
+    }
+    out.push({ id, label, unite, fmt, vals, binaire: niveaux.size === 2 && [...niveaux].every(v => v === 0 || v === 1),
+               famille: extra.famille || id, contient: extra.contient || [] });
+  };
+
+  const parJour = (fn, filtre = () => true) => {
+    const v = {};
+    for (const d of jours) { if (!filtre(d)) continue; const x = fn(d); if (x != null && isFinite(x)) v[d] = x; }
+    return v;
+  };
+
+  const n1 = (x) => Math.round(x * 10) / 10;
+  const hhmm = (x) => `${Math.floor(x)} h ${String(Math.round((x % 1) * 60)).padStart(2, "0")}`;
+
+  // Score global et par domaine. Le global « contient » les domaines : les
+  // croiser reviendrait à corréler une somme avec un de ses termes.
+  const domaines = Object.keys(CATS);
+  ajoute("score", "Score du jour", "%", v => `${Math.round(v)} %`,
+    parJour(d => score(d).pct, suivi), { famille: "score", contient: domaines.map(c => "score_" + c) });
+  for (const cat of domaines) {
+    ajoute("score_" + cat, `Score ${cat}`, "%", v => `${Math.round(v)} %`,
+      parJour(d => {
+        const comp = completions?.[d] || {};
+        const app = habits.filter(h => h.cat === cat && countsOn(h, d, completions));
+        if (!app.length) return null;
+        const t = app.reduce((s, h) => s + (h.nn ? 2 : 1), 0);
+        const f = app.reduce((s, h) => s + (comp[h.id] ? (h.nn ? 2 : 1) : 0), 0);
+        return t ? (f / t) * 100 : null;
+      }, suivi), { famille: "score" });
+  }
+
+  // Les cinq notes du soir.
+  for (const c of CHECKIN) {
+    ajoute("ck_" + c.id, c.l, "/10", v => `${n1(v)} /10`,
+      parJour(d => { const x = journal?.[d]?.checkin?.[c.id]; return x == null ? null : Number(x); }),
+      { famille: "checkin" });
+  }
+
+  // La montre. Sommeil et temps éveillé sont mécaniquement liés : on les
+  // marque de la même famille pour ne pas « découvrir » qu'ils vont ensemble.
+  const H = health || {};
+  ajoute("sommeil", "Sommeil", "h", hhmm, parJour(d => { const m = H[d]?.sleepMin; return m == null ? null : m / 60; }), { famille: "nuit" });
+  ajoute("eveil", "Éveil nocturne", "min", v => `${Math.round(v)} min`, parJour(d => H[d]?.awakeMin ?? null), { famille: "nuit" });
+  ajoute("lever", "Heure de réveil", "h", hhmm, parJour(d => {
+    const e = H[d]?.sleepEnd; if (!e) return null;
+    const t = new Date(e); if (isNaN(t)) return null;
+    return t.getHours() + t.getMinutes() / 60;
+  }), { famille: "nuit" });
+  ajoute("pas", "Pas", "pas", v => `${Math.round(v).toLocaleString("fr-FR")} pas`, parJour(d => H[d]?.steps ?? null));
+  ajoute("kcal", "Énergie active", "kcal", v => `${Math.round(v)} kcal`, parJour(d => H[d]?.activeKcal ?? null));
+  ajoute("exo", "Minutes d'exercice", "min", v => `${Math.round(v)} min`, parJour(d => H[d]?.exerciseMin ?? null));
+  ajoute("fcrepos", "FC au repos", "bpm", v => `${Math.round(v)} bpm`, parJour(d => H[d]?.restingHr ?? null));
+  ajoute("hrv", "Variabilité cardiaque", "ms", v => `${Math.round(v)} ms`, parJour(d => H[d]?.hrv ?? null));
+  ajoute("resp", "Fréquence respiratoire", "/min", v => `${n1(v)} /min`, parJour(d => H[d]?.respRate ?? null));
+  ajoute("spo2", "Oxygène du sang", "%", v => `${n1(v)} %`, parJour(d => H[d]?.spo2 ?? null));
+
+  // Travail profond : zéro est une vraie valeur un jour suivi.
+  const wByDay = {};
+  for (const s of workSess || []) wByDay[s.date] = (wByDay[s.date] || 0) + (s.duration || 0);
+  ajoute("deep", "Travail profond", "min", v => `${Math.round(v)} min`, parJour(d => wByDay[d] || 0, suivi));
+
+  // Sport : minutes déclarées.
+  const spByDay = {};
+  for (const s of sportLog || []) spByDay[s.date] = (spByDay[s.date] || 0) + (Number(s.duration) || 0);
+  ajoute("sport", "Sport (déclaré)", "min", v => `${Math.round(v)} min`, parJour(d => spByDay[d] || 0, suivi));
+
+  // Dépenses : zéro seulement entre la première et la dernière transaction,
+  // sinon on inventerait des journées à 0 € avant même d'avoir commencé.
+  const fin = (finance || []).filter(t => t.type === "expense" && t.date);
+  if (fin.length) {
+    const dates = fin.map(t => t.date).sort();
+    const a = dates[0], b = dates[dates.length - 1];
+    const parDate = {};
+    for (const t of fin) parDate[t.date] = (parDate[t.date] || 0) + (Number(t.amount) || 0);
+    ajoute("depenses", "Dépenses", "€", v => `${Math.round(v)} €`,
+      parJour(d => (d >= a && d <= b) ? (parDate[d] || 0) : null));
+  }
+
+  // La série d'abstinence : sa longueur ce jour-là.
+  ajoute("abstinence", "Abstinence (jours)", "j", v => `${Math.round(v)} j`,
+    parJour(d => abstinenceAu(streaks, d)));
+
+  // Les habitudes, une par une, mais seulement celles assez présentes pour
+  // dire quelque chose. Une habitude est 0 ou 1 : la corrélation d'une
+  // binaire avec une continue reste parfaitement lisible (c'est exactement
+  // la différence de moyennes entre les deux groupes).
+  const candidates = habits
+    .map(h => {
+      const vals = parJour(d => countsOn(h, d, completions) ? ((completions?.[d] || {})[h.id] ? 1 : 0) : null, suivi);
+      return { h, vals, n: Object.keys(vals).length };
+    })
+    .filter(x => x.n >= 30 && new Set(Object.values(x.vals)).size === 2)
+    .sort((a, b) => b.n - a.n)
+    .slice(0, 12);
+  for (const { h, vals } of candidates) {
+    ajoute("hab_" + h.id, h.label, "", v => (v >= 0.5 ? "fait" : "pas fait"), vals,
+      { famille: "hab_" + h.id, contient: ["score", "score_" + h.cat] });
+  }
+
+  return out;
+}
+
+// ─── LE NUAGE DE POINTS ──────────────────────────────────────────────────────
+const NuagePoints = ({ xs, ys, labelX, labelY }) => {
+  const u = useId().replace(/:/g, "");
+  const W = 320, Hh = 200, P = 34;
+  const xmin = Math.min(...xs), xmax = Math.max(...xs);
+  const ymin = Math.min(...ys), ymax = Math.max(...ys);
+  const sx = v => P + ((v - xmin) / (xmax - xmin || 1)) * (W - P - 8);
+  const sy = v => (Hh - 24) - ((v - ymin) / (ymax - ymin || 1)) * (Hh - 24 - 8);
+  const mx = moy(xs), my = moy(ys);
+  let num = 0, den = 0;
+  for (let i = 0; i < xs.length; i++) { num += (xs[i] - mx) * (ys[i] - my); den += (xs[i] - mx) ** 2; }
+  const b = den ? num / den : 0, a = my - b * mx;
+  // Les points identiques se superposent : on les compte pour grossir le
+  // disque, sinon trente jours à « 6/10 » ressemblent à un seul jour.
+  const paquets = new Map();
+  for (let i = 0; i < xs.length; i++) {
+    const k = `${Math.round(sx(xs[i]))},${Math.round(sy(ys[i]))}`;
+    paquets.set(k, (paquets.get(k) || 0) + 1);
+  }
+  return (
+    <div className="nuage">
+      <svg viewBox={`0 0 ${W} ${Hh}`} style={{width:"100%",height:"auto",display:"block"}}>
+        <line x1={P} y1={Hh - 24} x2={W - 6} y2={Hh - 24} stroke={C.border2} strokeWidth="1"/>
+        <line x1={P} y1="6" x2={P} y2={Hh - 24} stroke={C.border2} strokeWidth="1"/>
+        <line x1={sx(xmin)} y1={sy(a + b * xmin)} x2={sx(xmax)} y2={sy(a + b * xmax)}
+              stroke={C.text3} strokeWidth="1.3" strokeDasharray="5 4"/>
+        {[...paquets.entries()].map(([k, c]) => {
+          const [px, py] = k.split(",").map(Number);
+          return <circle key={k} cx={px} cy={py} r={3 + Math.min(3, (c - 1) * 1.2)}
+                         fill={`rgba(${GOLD_RGB},${Math.min(0.95, 0.5 + c * 0.12)})`}/>;
+        })}
+        <text x={P} y={Hh - 9} fill={C.text4} fontSize="9" fontFamily={FONT}>{Math.round(xmin * 10) / 10}</text>
+        <text x={W - 6} y={Hh - 9} fill={C.text4} fontSize="9" fontFamily={FONT} textAnchor="end">{Math.round(xmax * 10) / 10}</text>
+        <text x={P - 5} y="11" fill={C.text4} fontSize="9" fontFamily={FONT} textAnchor="end">{Math.round(ymax * 10) / 10}</text>
+        <text x={P - 5} y={Hh - 26} fill={C.text4} fontSize="9" fontFamily={FONT} textAnchor="end">{Math.round(ymin * 10) / 10}</text>
+      </svg>
+      <div className="nuage-leg">
+        <span>horizontal : {labelX}</span><span>vertical : {labelY}</span>
+        <span>— — tendance</span>
+      </div>
+      <span hidden id={`n${u}`}/>
+    </div>
+  );
+};
+
+// ─── UNE CARTE ───────────────────────────────────────────────────────────────
+const CarteLien = ({ l }) => {
+  const [voir, setVoir] = useState(false);
+  // Une habitude vaut 0 ou 1 : « 10 abdos valait en moyenne pas fait » ne
+  // veut rien dire. Côté Y on passe donc en pourcentage de jours faits, et
+  // côté X on dit « les jours où tu l'as faite » plutôt qu'un seuil. C'est la
+  // même statistique, dite dans la langue de la mesure.
+  const vY = (v) => l.Y.binaire ? `${Math.round(v * 100)} %` : l.Y.fmt(v);
+  const hautLbl = l.X.binaire ? "fait" : `> ${l.X.fmt(l.med)}`;
+  const basLbl  = l.X.binaire ? "pas fait" : `≤ ${l.X.fmt(l.med)}`;
+  const plus = l.hautY >= l.basY;
+  const pct = (a, b) => Math.max(6, Math.round((a / (Math.max(Math.abs(a), Math.abs(b)) || 1)) * 100));
+  return (
+    <Card className="lien">
+      <div className="lien-tete">
+        <div className="lien-titre">
+          {l.X.binaire ? <>{l.X.label} fait</> : <>{l.X.label} ↑</>} va avec{" "}
+          {l.Y.binaire
+            ? <>{l.Y.label} {l.r > 0 ? "plus souvent fait" : "plus souvent manqué"}</>
+            : <>{l.Y.label} {l.r > 0 ? "↑" : "↓"}</>}
+        </div>
+        <span className="lien-tag">{l.force >= 0.55 ? "forte" : l.force >= 0.42 ? "nette" : "modérée"}</span>
+      </div>
+
+      <div className="lien-phrase">
+        {l.decale ? "Le lendemain des jours" : "Les jours"} où{" "}
+        {l.X.binaire
+          ? <>tu as fait <b>{l.X.label}</b></>
+          : <><b>{l.X.label}</b> dépassait <b>{l.X.fmt(l.med)}</b></>}
+        , {l.Y.binaire
+          ? <><b>{l.Y.label}</b> était fait <b style={{color:C.gold}}>{vY(l.hautY)}</b> du temps, contre <b>{vY(l.basY)}</b></>
+          : <><b>{l.Y.label}</b> valait en moyenne <b style={{color:C.gold}}>{vY(l.hautY)}</b>, contre <b>{vY(l.basY)}</b></>}
+        {" "}les autres jours ({l.hautN} j vs {l.basN} j).
+      </div>
+
+      <div className="lien-barres">
+        <div>
+          <span>{l.X.label} {hautLbl} · {l.hautN} j</span>
+          <b>{vY(l.hautY)}</b>
+          <i style={{width:`${plus ? 100 : pct(l.hautY, l.basY)}%`}}/>
+        </div>
+        <div>
+          <span>{l.X.label} {basLbl} · {l.basN} j</span>
+          <b>{vY(l.basY)}</b>
+          <i style={{width:`${plus ? pct(l.basY, l.hautY) : 100}%`}}/>
+        </div>
+      </div>
+
+      <div className="lien-exp">
+        <b>À tester :</b> 14 jours où tu {l.X.binaire
+          ? <>tiens <b>{l.X.label}</b> tous les jours</>
+          : <>pousses <b>{l.X.label}</b> au-dessus de {l.X.fmt(l.med)}</>}, puis compare{" "}
+        <b>{l.Y.label}</b> aux 14 jours d'avant.
+      </div>
+
+      <ul className="lien-notes">
+        {l.decale
+          ? <li>Lien décalé : c'est la valeur de la veille, comparée à celle du lendemain. Le sens est donc moins ambigu — mais un facteur commun reste possible.</li>
+          : <li>Même jour : le sens peut être l'inverse ({l.Y.label} pourrait tirer {l.X.label}).</li>}
+        <li>Tient sans le jour le plus extrême (r {l.r2 > 0 ? "+" : ""}{(Math.round(l.r2 * 100) / 100).toString().replace(".", ",")}) et sans la tendance du temps (r {l.r3 > 0 ? "+" : ""}{(Math.round(l.r3 * 100) / 100).toString().replace(".", ",")}).</li>
+      </ul>
+
+      <button className="lien-plus" onClick={() => setVoir(v => !v)}>
+        <Icon name={voir ? "chevD" : "chevR"} size={12}/>
+        {voir ? "Masquer" : `Voir les ${l.n} jours`} · r = {l.r > 0 ? "+" : ""}{(Math.round(l.r * 100) / 100).toString().replace(".", ",")}
+      </button>
+      {voir && <NuagePoints xs={l.xs} ys={l.ys} labelX={l.X.label} labelY={l.Y.label}/>}
+    </Card>
+  );
+};
+
+// ─── LA SECTION ──────────────────────────────────────────────────────────────
+function LiensSection({ habits, completions, journal, workSess, finance, health, streaks, sportLog, score, activeDayKey }) {
+  const [tout, setTout] = useState(false);
+
+  const { liens, testes, nVars, span, suivis } = useMemo(() => {
+    const fin = activeDayKey || todayStr();
+    // La fenêtre s'adapte au lieu d'être figée à 90 jours. Sur les vraies
+    // données, les trois derniers mois contenaient soixante-huit jours sans
+    // une seule coche : une fenêtre fixe n'y trouvait rien à croiser et la
+    // page affichait « pas assez de mesures » alors que six mois de données
+    // existaient juste derrière. On recule donc jusqu'à tenir assez de jours
+    // SUIVIS, sans jamais dépasser un an. Les trous restent des trous — une
+    // paire n'est calculée que sur les jours où les deux mesures existent.
+    const estSuivi = (d) => {
+      const c = completions?.[d];
+      return (c && Object.values(c).some(Boolean)) || !!journal?.[d] || !!health?.[d];
+    };
+    let n = 0, i = 0;
+    for (; i < LIENS_JOURS_MAX; i++) {
+      if (estSuivi(addDays(fin, -i))) n++;
+      if (i >= LIENS_JOURS - 1 && n >= LIENS_SUIVIS_CIBLE) break;
+    }
+    const span = Math.min(LIENS_JOURS_MAX, Math.max(LIENS_JOURS, i + 1));
+    const jours = Array.from({ length: span }, (_, k) => addDays(fin, k - (span - 1)));
+    const suivis = jours.filter(estSuivi).length;
+    const vars = variablesQuotidiennes({ habits, completions, journal, workSess, finance, health, streaks, sportLog, score, jours });
+    if (vars.length < 2) return { liens: [], testes: 0, nVars: vars.length, span, suivis };
+    const r = trouverLiens(vars, jours, (d) => addDays(d, -1));
+    return { ...r, nVars: vars.length, span, suivis };
+  }, [habits, completions, journal, workSess, finance, health, streaks, sportLog, score, activeDayKey]);
+
+  const montres = tout ? liens : liens.slice(0, 6);
+
+  return (
+    <div>
+      <div className="section-titre">Ce que je remarque</div>
+
+      <Card style={{marginBottom:12}}>
+        <div style={{fontSize:13,fontWeight:700,color:C.text,marginBottom:6}}>Un lien n'est pas une cause</div>
+        <div style={{fontSize:12,color:C.text3,lineHeight:1.55}}>
+          Une association peut venir d'un facteur commun, du sens inverse, ou du hasard.
+          {testes > 0 && <> {testes} croisements ont été testés sur {span} jours, dont {suivis} suivis
+          ({nVars} mesures, même jour et « la veille → le lendemain ») ; seuls ceux qui résistent
+          à la correction pour tests multiples, au retrait du jour le plus extrême et à la
+          tendance du temps sont affichés.</>}{" "}
+          Sers-t'en pour formuler une hypothèse, puis fais l'expérience proposée.
+        </div>
+      </Card>
+
+      {liens.length === 0 ? (
+        <Card>
+          <div style={{fontSize:13,color:C.text2,lineHeight:1.6}}>
+            {nVars < 4
+              ? <>Pas encore assez de mesures différentes pour croiser quoi que ce soit.
+                  Il en faut au moins quatre qui bougent sur {LIENS_MIN_JOURS} jours :
+                  les notes du soir et les données de la montre sont les plus rentables.</>
+              : <>Aucun lien ne survit aux trois filtres pour l'instant. Ce n'est pas un bug :
+                  c'est le résultat honnête sur {span} jours, dont {suivis} suivis. Plus de jours
+                  suivis d'affilée, et des mesures qui varient vraiment, feront apparaître les vrais liens.</>}
+          </div>
+        </Card>
+      ) : (
+        <>
+          <div className="liens-grille">
+            {montres.map((l, i) => <CarteLien key={l.X.id + l.Y.id + (l.decale ? "d" : "") + i} l={l}/>)}
+          </div>
+          {liens.length > 6 && (
+            <div style={{display:"flex",justifyContent:"center",marginTop:12}}>
+              <button className="hero-chip hero-chip-btn" onClick={() => setTout(t => !t)}>
+                {tout ? "Voir moins" : `Voir les ${liens.length - 6} autres`}
+              </button>
+            </div>
+          )}
+        </>
+      )}
+    </div>
+  );
+}
+
+function AnalyseTab({habits, completions, body, workSess, score, habitRateRange, habitLifetimeRate, profile, setProfile,
+                     journal, finance, health, streaks, sportLog, activeDayKey}) {
   const [monthOffset, setMonthOffset] = useState(0); // 0 = current month
   const [compare, setCompare] = useState(false);
   const [filter, setFilter] = useState("all");
@@ -2996,6 +3442,14 @@ function AnalyseTab({habits, completions, body, workSess, score, habitRateRange,
           </button>
         </div>
       </PageHero>
+
+      {/* Ce que je remarque : avant le tableau de bord, parce que c'est la
+          seule partie de la page qui réponde à « qu'est-ce qui marche ».
+          Le reste dit ce qui s'est passé. */}
+      <LiensSection habits={habits} completions={completions} journal={journal}
+                    workSess={workSess} finance={finance} health={health}
+                    streaks={streaks} sportLog={sportLog} score={score}
+                    activeDayKey={activeDayKey}/>
 
       {/* Compare block */}
       {compare && (
@@ -5015,6 +5469,195 @@ function GardenTab({ habits, completions, journal, profile, activeDayKey, score,
   );
 }
 
+/* ══════════════════════════════════════════════════════════════════════════
+   LA SÉRIE D'ABSTINENCE
+   ──────────────────────────────────────────────────────────────────────────
+   Une habitude cochée répond à « est-ce que je l'ai fait aujourd'hui ». Ici
+   la question est l'inverse : « depuis combien de jours je ne l'ai pas
+   fait ». Une case à cocher ne sait pas dire ça — elle redemande chaque
+   matin, et un jour oublié ressemble à une rechute.
+
+   Donc un seul geste, et seulement quand ça arrive : « j'ai craqué ». Le
+   reste se compte tout seul. Il n'y a rien à faire les bons jours, ce qui
+   est exactement la bonne charge mentale pour ce sujet-là.
+
+   Ce qui est stocké : une date de départ et la LISTE DES CHUTES. Pas le
+   compteur — un compteur se désynchronise dès qu'on corrige le passé, alors
+   que la liste des chutes se recalcule toujours juste. Et c'est elle qui
+   porte l'information utile : les records, et le fait de voir que les
+   séries s'allongent même quand on rechute.
+
+   Une chute n'efface pas le record. C'est tout l'intérêt : tenir 21 jours
+   puis tomber, ce n'est pas revenir au point de départ.
+   ══════════════════════════════════════════════════════════════════════ */
+
+// Tout se déduit de {debut, chutes}. Une chute le jour C veut dire : la série
+// s'est arrêtée à C, et la suivante repart le lendemain.
+const calcAbstinence = (st, jour) => {
+  const debut = st?.debut || null;
+  if (!debut) return null;
+  const chutes = [...new Set((st?.chutes || []).filter(Boolean))]
+    .filter(c => c >= debut && c <= jour).sort();
+  const series = [];
+  let ancre = debut;
+  for (const c of chutes) { series.push(Math.max(0, diffDays(ancre, c))); ancre = addDays(c, 1); }
+  const actuelle = jour >= ancre ? diffDays(ancre, jour) + 1 : 0;
+  const record = Math.max(actuelle, 0, ...series);
+  const moyenne = series.length ? Math.round(series.reduce((a, b) => a + b, 0) / series.length) : null;
+  return { debut, chutes, series, actuelle, record, moyenne, depuis: ancre, ruptures: chutes.length };
+};
+
+// La longueur de série à une date quelconque — c'est cette fonction que lit
+// le moteur de corrélations, pour pouvoir répondre à « est-ce que ça joue sur
+// la prière, sur le sommeil, sur l'humeur ».
+const abstinenceAu = (st, jour) => {
+  const a = calcAbstinence(st, jour);
+  return a ? a.actuelle : null;
+};
+
+const AbstinenceCard = ({ streaks, setStreaks, jour }) => {
+  const [ouvert, setOuvert] = useState(false);
+  const st = streaks?.abstinence || {};
+  const a = calcAbstinence(st, jour);
+
+  const demarrer = (d) => setStreaks(p => ({ ...(p || {}), abstinence: { ...(p?.abstinence || {}), debut: d, chutes: (p?.abstinence?.chutes) || [] } }));
+  const noter = (d) => setStreaks(p => {
+    const prev = p?.abstinence || {};
+    const l = [...new Set([...(prev.chutes || []), d])].sort();
+    return { ...(p || {}), abstinence: { ...prev, debut: prev.debut || d, chutes: l } };
+  });
+  const retirer = (d) => setStreaks(p => {
+    const prev = p?.abstinence || {};
+    return { ...(p || {}), abstinence: { ...prev, chutes: (prev.chutes || []).filter(x => x !== d) } };
+  });
+
+  const craque = () => {
+    if (!confirm(`Noter une rupture au ${fmtShort(jour)} ?\n\nTa série repart demain. Ton record, lui, reste.`)) return;
+    noter(jour);
+  };
+  const chuteAujourdhui = (st.chutes || []).includes(jour);
+
+  return (
+    <>
+      <Card style={{padding:16}}>
+        <div style={{display:"flex",alignItems:"center",gap:10,marginBottom:a ? 12 : 10}}>
+          <Icon name="shield" size={15} color={C.gold}/>
+          <span style={{fontSize:11,fontWeight:700,color:C.text3,letterSpacing:1.1}}>ABSTINENCE</span>
+          {a && (
+            <button onClick={()=>setOuvert(true)} title="Voir les séries"
+              style={{marginLeft:"auto",background:"none",border:"none",padding:0,cursor:"pointer",
+                      color:C.text4,fontSize:11,fontWeight:600,fontFamily:FONT,
+                      display:"inline-flex",alignItems:"center",gap:4}}>
+              détail <Icon name="chevR" size={12}/>
+            </button>
+          )}
+        </div>
+
+        {!a ? (
+          <div>
+            <div style={{fontSize:13,color:C.text2,lineHeight:1.55,marginBottom:14}}>
+              Un compteur, un seul geste : tu n'as rien à faire les jours où tu tiens,
+              seulement à dire quand tu craques. Le record reste même après une rupture.
+            </div>
+            <Btn onClick={()=>demarrer(jour)}><Icon name="play" size={14}/> Démarrer aujourd'hui</Btn>
+          </div>
+        ) : (
+          <>
+            <div style={{display:"flex",alignItems:"baseline",justifyContent:"center",gap:8}}>
+              <span style={{fontSize:54,fontWeight:800,letterSpacing:-2.4,
+                            color:chuteAujourdhui ? C.text3 : C.gold,
+                            textShadow:chuteAujourdhui ? "none" : `0 0 36px rgba(${GOLD_RGB},.3)`,
+                            ...T.num}}>{a.actuelle}</span>
+              <span style={{fontSize:14,fontWeight:600,color:C.text3}}>
+                {a.actuelle > 1 ? "jours" : "jour"}
+              </span>
+            </div>
+            <div style={{textAlign:"center",fontSize:12,color:C.text3,fontWeight:600,marginTop:2}}>
+              {chuteAujourdhui
+                ? "Rupture notée aujourd'hui. Ça repart demain."
+                : a.actuelle >= a.record && a.record > 0
+                  ? "C'est ton record, là, maintenant."
+                  : <>record <b style={{color:C.text2}}>{a.record} j</b>
+                     {a.ruptures > 0 && <> · {a.ruptures} rupture{a.ruptures > 1 ? "s" : ""}</>}</>}
+            </div>
+            {/* La barre vers le record : le seul repère qui compte quand on
+                est en cours de série. Pleine = on est au sommet. */}
+            {a.record > 0 && (
+              <div className="jauge" style={{marginTop:14}}>
+                <span style={{width:`${Math.round(Math.min(1, a.actuelle / a.record) * 100)}%`}}/>
+              </div>
+            )}
+            {!chuteAujourdhui && (
+              <button onClick={craque} style={{
+                marginTop:14,width:"100%",padding:"11px 0",borderRadius:R.sm,
+                border:`1px solid ${C.border2}`,background:"transparent",
+                color:C.text3,fontSize:12.5,fontWeight:600,cursor:"pointer",fontFamily:FONT,
+              }}>J'ai craqué</button>
+            )}
+          </>
+        )}
+      </Card>
+
+      {ouvert && a && (
+        <Modal title="Abstinence" onClose={()=>setOuvert(false)}>
+          <div style={{display:"flex",flexDirection:"column",gap:16}}>
+            <div className="jardin-faits">
+              <div><b>{a.actuelle}</b><span>en cours</span></div>
+              <div><b>{a.record}</b><span>record</span></div>
+              <div><b>{a.moyenne ?? "—"}</b><span>moyenne</span></div>
+              <div><b>{a.ruptures}</b><span>ruptures</span></div>
+            </div>
+
+            <div>
+              <div style={{fontSize:11,letterSpacing:1.2,color:C.text4,fontWeight:700,marginBottom:8}}>DEPUIS LE DÉBUT</div>
+              <input type="date" value={a.debut} max={jour}
+                onChange={e=>e.target.value && demarrer(e.target.value)}
+                style={fieldStyle} aria-label="Premier jour du compteur"/>
+              <div style={{fontSize:11,color:C.text4,marginTop:7,lineHeight:1.5}}>
+                Recule cette date si tu tenais déjà avant d'installer le compteur.
+              </div>
+            </div>
+
+            {a.series.length > 0 && (
+              <div>
+                <div style={{fontSize:11,letterSpacing:1.2,color:C.text4,fontWeight:700,marginBottom:8}}>LES SÉRIES</div>
+                <div style={{display:"flex",flexDirection:"column",gap:6}}>
+                  {a.chutes.map((c, i) => (
+                    <div key={c} style={{
+                      display:"flex",alignItems:"center",gap:10,padding:"9px 12px",borderRadius:R.sm,
+                      background:C.card2,border:`1px solid ${C.border}`,
+                    }}>
+                      <span style={{fontSize:15,fontWeight:800,color:a.series[i] === a.record ? C.gold : C.text2,
+                                    minWidth:34,...T.num}}>{a.series[i]} j</span>
+                      <span style={{fontSize:12,color:C.text3,flex:1,minWidth:0}}>
+                        rupture le {fmtShort(c)}
+                        {a.series[i] === a.record && " · meilleure série"}
+                      </span>
+                      <IconBtn name="x" onClick={()=>retirer(c)} title="Retirer cette rupture (erreur de saisie)"/>
+                    </div>
+                  ))}
+                  <div style={{
+                    display:"flex",alignItems:"center",gap:10,padding:"9px 12px",borderRadius:R.sm,
+                    background:`rgba(${GOLD_RGB},.06)`,border:`1px solid rgba(${GOLD_RGB},.18)`,
+                  }}>
+                    <span style={{fontSize:15,fontWeight:800,color:C.gold,minWidth:34,...T.num}}>{a.actuelle} j</span>
+                    <span style={{fontSize:12,color:C.text2}}>en cours, depuis le {fmtShort(a.depuis)}</span>
+                  </div>
+                </div>
+              </div>
+            )}
+
+            <div style={{fontSize:12,color:C.text4,lineHeight:1.55}}>
+              Le compteur alimente les analyses : tu verras si tes séries vont avec
+              ton sommeil, ta prière, ton humeur ou ton travail — sans avoir à le deviner.
+            </div>
+          </div>
+        </Modal>
+      )}
+    </>
+  );
+};
+
 function MeTab(props) {
   const [section, setSection] = useState("hub");
   if (section === "hub") return <MeHub setSection={setSection} {...props}/>;
@@ -5136,7 +5779,8 @@ function PersonalRoutinesEditor({persRoutines, setPersRoutines}) {
 
 function RoutineSection({back, habits, setHabits, setComp, persRoutines, setPersRoutines}) {
   const [form, setForm] = useState(null);
-  const empty = {label:"",cat:"Discipline",freq:"daily",days:[],dates:[],target:3,nn:false};
+  const [voirFinies, setVoirFinies] = useState(false);
+  const empty = {label:"",cat:"Discipline",freq:"daily",days:[],dates:[],target:3,nn:false,until:""};
   const [d, setD] = useState(empty);
 
   const save = () => {
@@ -5227,7 +5871,15 @@ function RoutineSection({back, habits, setHabits, setComp, persRoutines, setPers
     }));
   };
 
-  const grouped = habits.reduce((acc,h)=>{
+  // Les routines datées dont la date est passée sortent de la liste des
+  // domaines et vont dans un bloc « Terminées », replié. Elles ne sont ni
+  // barrées ni grisées au milieu des autres : une liste pleine de lignes
+  // barrées, c'est du bruit qu'on finit par ne plus lire — et c'est ce qui
+  // pousse à supprimer, donc à perdre l'historique.
+  const auj = todayStr();
+  const estTerminee = (h) => !!(h.until && h.until < auj);
+  const terminees = habits.filter(estTerminee);
+  const grouped = habits.filter(h => !estTerminee(h)).reduce((acc,h)=>{
     (acc[h.cat] = acc[h.cat]||[]).push(h); return acc;
   },{});
 
@@ -5256,7 +5908,7 @@ function RoutineSection({back, habits, setHabits, setComp, persRoutines, setPers
                 <div key={h.id} style={{display:"flex",alignItems:"center",gap:10,padding:"10px 0",borderTop:`1px solid ${C.border}`,opacity:isActive?1:0.55}}>
                   <div style={{width:3,height:30,background:isActive?c.color:C.grey,borderRadius:99,flexShrink:0}}/>
                   <div style={{flex:1,minWidth:0}}>
-                    <div style={{fontWeight:500,fontSize:14,textDecoration:isActive?"none":"line-through"}}>{h.label}</div>
+                    <div style={{fontWeight:500,fontSize:14,color:isActive?C.text:C.text3}}>{h.label}</div>
                     <div style={{fontSize:11,color:C.text3,marginTop:2}}>
                       {h.freq==="daily" ? "Quotidien"
                         : h.freq==="quota" ? `${quotaTarget(h)}× par semaine · jours libres`
@@ -5268,7 +5920,8 @@ function RoutineSection({back, habits, setHabits, setComp, persRoutines, setPers
                           })()
                         : (h.days||[]).map(i=>DAY_NAMES[i]).join(" · ")||"—"}
                       {h.nn && " · Non-négociable"}
-                      {!isActive && " · Inactive"}
+                      {h.until && ` · jusqu'au ${fmtShort(h.until)}`}
+                      {!isActive && " · en pause"}
                     </div>
                   </div>
                   {/* Active toggle — INACTIVE hides from Today going forward without touching history */}
@@ -5297,6 +5950,42 @@ function RoutineSection({back, habits, setHabits, setComp, persRoutines, setPers
           </Card>
         );
       })}
+
+      {terminees.length > 0 && (
+        <Card>
+          <button type="button" onClick={()=>setVoirFinies(v=>!v)}
+            style={{display:"flex",alignItems:"center",gap:10,width:"100%",background:"none",
+                    border:"none",padding:0,cursor:"pointer",fontFamily:FONT,textAlign:"left"}}>
+            <Icon name="check" size={15} color={C.text4}/>
+            <span style={{fontSize:12,fontWeight:700,color:C.text3,letterSpacing:0.6}}>TERMINÉES</span>
+            <span style={{fontSize:11,color:C.text4,marginLeft:"auto",fontWeight:500,display:"inline-flex",alignItems:"center",gap:6}}>
+              {terminees.length}<Icon name={voirFinies?"chevD":"chevR"} size={13}/>
+            </span>
+          </button>
+          {voirFinies && (
+            <>
+              <div style={{fontSize:11,color:C.text4,marginTop:10,lineHeight:1.5}}>
+                Leur date est passée : elles ne sont plus proposées et ne comptent plus.
+                Les jours où tu les as tenues restent dans l'historique, le score et le jardin.
+              </div>
+              {terminees.map(h => (
+                <div key={h.id} style={{display:"flex",alignItems:"center",gap:10,padding:"10px 0",borderTop:`1px solid ${C.border}`}}>
+                  <div style={{width:3,height:30,background:C.border2,borderRadius:99,flexShrink:0}}/>
+                  <div style={{flex:1,minWidth:0}}>
+                    <div style={{fontWeight:500,fontSize:14,color:C.text3}}>{h.label}</div>
+                    <div style={{fontSize:11,color:C.text4,marginTop:2}}>
+                      {h.cat} · terminée le {fmtShort(h.until)}
+                    </div>
+                  </div>
+                  <IconBtn name="rotate" title="Relancer : repousser la date de fin"
+                    onClick={()=>{setD({...h,days:h.days||[],dates:h.dates||[],until:""});setForm("edit");}}/>
+                  <IconBtn name="trash" onClick={()=>removeHabit(h)} title="Supprimer définitivement"/>
+                </div>
+              ))}
+            </>
+          )}
+        </Card>
+      )}
 
       {form && (
         <Modal title={d.id?"Modifier la routine":"Nouvelle routine"} onClose={()=>setForm(null)}>
@@ -5395,6 +6084,28 @@ function RoutineSection({back, habits, setHabits, setComp, persRoutines, setPers
                 </div>
               </div>
             )}
+            {/* Une fin, facultative. Le champ est en bas parce qu'il ne
+                concerne qu'une routine sur dix — mais quand il concerne,
+                il évite de devoir se souvenir d'aller supprimer quoi que
+                ce soit, et donc d'abîmer l'historique pour faire le ménage. */}
+            <div>
+              <div style={{fontSize:11,color:C.text3,fontWeight:600,marginBottom:8,letterSpacing:0.4}}>
+                JUSQU'À QUAND <span style={{color:C.text4,fontWeight:500,letterSpacing:0}}>· facultatif</span>
+              </div>
+              <div style={{display:"flex",gap:8,alignItems:"center"}}>
+                <input type="date" value={d.until||""} min={todayStr()}
+                  onChange={e=>setD(p=>({...p,until:e.target.value}))}
+                  style={{...fieldStyle, flex:1}} aria-label="Dernier jour de la routine"/>
+                {d.until && (
+                  <IconBtn name="x" onClick={()=>setD(p=>({...p,until:""}))} title="Sans fin"/>
+                )}
+              </div>
+              <div style={{fontSize:11,color:C.text4,marginTop:8,lineHeight:1.5}}>
+                {d.until
+                  ? <>Elle disparaîtra d'elle-même après le {fmtShort(d.until)}. Rien à supprimer : les jours déjà tenus restent comptés, et les jours d'après ne compteront pas contre toi.</>
+                  : <>Laisse vide pour une routine sans fin. Mets une date pour un objectif daté — réviser un examen, une cure, un défi d'un mois.</>}
+              </div>
+            </div>
             <button onClick={()=>setD(p=>({...p,nn:!p.nn}))} style={{padding:"12px",borderRadius:10,border:`1px solid ${d.nn?C.red:C.border2}`,background:d.nn?C.red+"14":"transparent",color:d.nn?C.red:C.text3,fontSize:12,fontWeight:600,cursor:"pointer",fontFamily:FONT,textAlign:"left"}}>
               <div style={{fontWeight:700,display:"inline-flex",alignItems:"center",gap:6}}>
                 {d.nn && <Icon name="check" size={12}/>}Non-négociable

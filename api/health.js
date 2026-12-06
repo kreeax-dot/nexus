@@ -335,8 +335,57 @@ export default async function handler(req, res) {
     inBedMin: sleep?.auLitMin ?? null,
   };
 
+  // ── Les mesures en plus ───────────────────────────────────────────────────
+  // Sommeil et pas ne suffisent pas à faire des hypothèses intéressantes : la
+  // variabilité cardiaque, la fréquence au repos et l'exercice sont ce qui
+  // relie le corps à l'humeur et au travail. La montre les mesure déjà et
+  // Santé les range ; ce qui manquait, c'est que le serveur sache les lire.
+  //
+  // Elles sont TOUTES facultatives et le serveur les accepte dès maintenant,
+  // avant même que le raccourci ne les envoie : le jour où un bloc est ajouté
+  // sur le téléphone, il n'y a rien à redéployer ici. Chaque clé est acceptée
+  // sous plusieurs noms parce qu'un raccourci recopié à la main ne porte pas
+  // toujours le même libellé.
+  const SUPPLEMENTS = {
+    hrv:         ["hrv", "hrvms", "variabilite", "variabilitecardiaque"],
+    hrRepos:     ["hrrepos", "restinghr", "fcrepos"],      // doublon volontaire de restingHr
+    hrMoyen:     ["hrmoyen", "hravg", "fcmoyenne"],
+    hrMax:       ["hrmax", "fcmax"],
+    hrMarche:    ["hrmarche", "walkinghr"],
+    activeKcal:  ["activekcal", "energieactive", "activeenergy"],
+    exerciseMin: ["exercisemin", "minutesexercice", "exercice"],
+    standHours:  ["standhours", "heuresdebout"],
+    respRate:    ["resprate", "frequencerespiratoire", "respiration"],
+    spo2:        ["spo2", "oxygene", "oxygensaturation"],
+    vo2max:      ["vo2max", "vo2"],
+    poids:       ["poids", "weight"],
+  };
+  // On range les clés reçues en minuscules sans accents ni séparateurs, pour
+  // qu'« Energie active », « energie_active » et « activeEnergy » tombent au
+  // même endroit.
+  const aplati = {};
+  for (const [k, v] of Object.entries(body || {})) {
+    aplati[String(k).toLowerCase().normalize("NFD").replace(/[^a-z0-9]/g, "")] = v;
+  }
+  for (const [champ, alias] of Object.entries(SUPPLEMENTS)) {
+    for (const a of alias) {
+      if (aplati[a] == null || aplati[a] === "") continue;
+      // Les minutes peuvent arriver en « 9 », « 9 min » ou « 0:09:00 » :
+      // parseDureeTexte sait lire les trois, num ne sait lire que les deux
+      // premiers. On essaie donc le lecteur de durée d'abord pour ces champs.
+      const brut = aplati[a];
+      const v = champ === "exerciseMin" ? (parseDureeTexte(brut) ?? num(brut)) : num(brut);
+      if (v != null) { entry[champ] = v; break; }
+    }
+  }
+  // restingHr reste le champ de référence : si seul hrRepos est arrivé, on
+  // remplit l'ancien nom pour que rien de ce qui lit déjà la base ne change.
+  if (entry.restingHr == null && entry.hrRepos != null) entry.restingHr = entry.hrRepos;
+  delete entry.hrRepos;
+
   // Rien de chiffré compris. Deux cas très différents :
-  const rien = entry.sleepMin == null && entry.steps == null && entry.restingHr == null;
+  const rien = entry.sleepMin == null && entry.steps == null && entry.restingHr == null
+            && entry.hrv == null && entry.activeKcal == null && entry.exerciseMin == null;
 
   // 1. Rien du tout n'est arrivé — le raccourci n'a rien trouvé dans Santé.
   //    Là il n'y a rien à garder, et le dire est plus utile qu'écrire une
@@ -415,6 +464,9 @@ export default async function handler(req, res) {
       entry.steps != null ? `${Math.round(entry.steps).toLocaleString("fr-FR")} pas` : null,
       entry.awakeMin ? `${entry.awakeMin} min éveillé` : null,
       entry.restingHr != null ? `${Math.round(entry.restingHr)} bpm au repos` : null,
+      entry.hrv != null ? `VFC ${Math.round(entry.hrv)} ms` : null,
+      entry.activeKcal != null ? `${Math.round(entry.activeKcal)} kcal actives` : null,
+      entry.exerciseMin != null ? `${Math.round(entry.exerciseMin)} min d'exercice` : null,
     ].filter(Boolean).join(" · ");
 
     return dire(200, rien
@@ -428,6 +480,8 @@ export default async function handler(req, res) {
         details: {
         sleepMin: entry.sleepMin, steps: entry.steps, restingHr: entry.restingHr,
         auLitMin: entry.inBedMin, eveilMin: entry.awakeMin,
+        hrv: entry.hrv ?? null, activeKcal: entry.activeKcal ?? null,
+        exerciseMin: entry.exerciseMin ?? null,
         echantillons: sleep?.samples ?? 0,
         // Combien de nuits la fenêtre a ramassées. Plus de 1 est normal :
         // seule la dernière est comptée.

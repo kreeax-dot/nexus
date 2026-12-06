@@ -31,8 +31,10 @@ Un seul identifiant fixe, `ndz_nexus`, codé en dur.
 | Style | Jetons `C`/`T`/`R` + feuille injectée dans `src/App.jsx` — voir `DESIGN.md` |
 | Hébergement | Vercel, preset Vite, Node 24 |
 
-Tout le code applicatif tient dans **un seul fichier de ~4 600 lignes** :
-`src/App.jsx`. Les cinq onglets (Today, Tasks, Soir, Analytics, Me), l'agent IA
+Tout le code applicatif tient dans **un seul fichier** : `src/App.jsx`.
+Seule exception, et elle est voulue : `src/stats.js`, le calcul des
+associations — du calcul pur, sans React ni dates, pour qu'il soit testable
+depuis Node. Les cinq onglets (Today, Tasks, Soir, Analytics, Me), l'agent IA
 flottant, la configuration Firebase et les composants y sont tous.
 `src/main.jsx` ne fait que monter `<App/>`.
 
@@ -52,8 +54,18 @@ npm run preview                  # servir le build
 node scripts/check-firestore.mjs # contrôle de la connexion à la base
 ```
 
+`npm test` lance `scripts/test-stats.mjs` : les tests du moteur
+d'associations (`src/stats.js`). C'est la **seule** partie de l'application
+qui ne se vérifie pas en regardant l'écran — un filtre statistique mal posé
+affiche des liens inventés avec le même aplomb que les vrais. Les tests
+vérifient les deux sens : qu'un vrai lien planté est trouvé, et qu'un faux
+(bruit pur, tendance commune, un seul jour extrême) est rejeté. Ils ont déjà
+attrapé un bug réel : la correction pour tests multiples portait sur les
+vingt paires retenues au lieu des huit cents testées, et quatorze liens de
+bruit pur passaient.
+
 Il n'y a **pas** de typecheck : le projet est en JavaScript. Le contrôle
-avant de pousser, c'est `npm run build`.
+avant de pousser, c'est `npm run build` **et** `npm test`.
 
 `npm run lint` remonte **16 erreurs et 5 avertissements** — c'est la
 référence : si le compte monte, c'est que le changement en cours en a ajouté.
@@ -146,13 +158,21 @@ commiter, ne jamais recopier son contenu ailleurs.
 ## Données (Firestore)
 
 Pas de migrations SQL, pas de schéma : Firestore est sans schéma. Les
-données vivent dans **14 documents** sous `users/ndz_nexus/data/{clé}`,
+données vivent dans **16 documents** sous `users/ndz_nexus/data/{clé}`,
 chacun contenant un champ unique `v` :
 
 ```
 habits  completions  tasks   projects  body    work    journal
 profile sports       goals   activeDay personalRoutines notes finance
+health  streaks
 ```
+
+`health` est écrit par le raccourci (jamais par l'application) et `streaks`
+porte les compteurs « depuis combien de jours ». La liste de référence est
+`DATA_KEYS` dans `src/App.jsx` : **`scripts/backup.mjs` la relit dans ce
+fichier**, donc une clé oubliée là est une clé non sauvegardée. C'est ce qui
+est arrivé à `health` — la montre écrivait des nuits que la sauvegarde ne
+ramassait pas, et c'est justement la donnée qu'on ne peut pas ressaisir.
 
 État constaté le 6 décembre 2026 : les 14 documents existent, environ 126 Ko
 au total (`journal` est créé mais encore vide — il se remplira au premier
@@ -320,6 +340,60 @@ la bonne échelle — une journée ratée ne doit pas effacer une semaine gagné
 La barre d'onglets est passée à **six pastilles** et c'est sa limite :
 6×52 + 5×6 + 2×12 = 366 px, soit la largeur d'un iPhone mini. Une septième
 destination demandera autre chose.
+
+## Les analyses : « Ce que je remarque »
+
+En haut de l'onglet Analyse. Le moteur croise toutes les mesures deux à deux
+et n'affiche que les liens qui tiennent debout. Calcul **local, instantané,
+gratuit, déterministe** : il tourne à chaque ouverture de la page, sans IA et
+sans quota. L'IA pourra commenter plus tard ; elle ne calcule rien ici.
+
+Variables (`variablesQuotidiennes`, dans `App.jsx`) : score global et par
+domaine, les cinq notes du soir, sommeil / éveil nocturne / heure de réveil /
+pas / énergie active / minutes d'exercice / FC au repos / VFC / respiration /
+SpO2, travail profond, sport, dépenses, série d'abstinence, et les habitudes
+une par une. Une variable n'entre que si elle est mesurée ≥ 25 jours et
+qu'elle varie ; une binaire doit avoir au moins 8 jours dans chaque cas.
+
+Les trois filtres (`trouverLiens`, dans `stats.js`), et il ne faut en retirer
+aucun :
+
+1. **Benjamini-Hochberg sur TOUS les croisements tentés**, pas sur ceux qui
+   ont passé le seuil de r. Mille croisements à 5 % = cinquante découvertes
+   inventées. Le seuil d'amplitude (|r| ≥ 0,30) s'applique APRÈS la
+   correction, jamais avant — sinon on corrige sur vingt tests au lieu de
+   mille. C'est exactement le bug que les tests ont attrapé.
+2. **Retrait du jour le plus extrême** : une seule journée bizarre suffit à
+   créer un lien.
+3. **Retrait de la tendance commune** : deux choses qui montent toutes les
+   deux au fil des mois sont corrélées sans avoir de rapport.
+
+La fenêtre est **adaptative** : elle recule depuis le jour actif jusqu'à
+tenir 60 jours suivis, au maximum un an. Une fenêtre fixe de 90 jours ne
+trouvait rien, parce que les trois derniers mois de 2026 étaient presque
+vides — alors que six mois de données existaient juste derrière.
+
+Deux habitudes cochées dans la même séance sont fortement liées sans rien
+apprendre : elles ne sont pas cachées, mais passent après les liens qui
+traversent deux domaines.
+
+## Les compteurs de série (`streaks`)
+
+`{abstinence: {debut, chutes:[dates]}}`. On stocke **la liste des chutes, pas
+le compteur** : un compteur se désynchronise dès qu'on corrige le passé, la
+liste se recalcule toujours juste. Une chute n'efface pas le record — c'est
+tout l'intérêt. La carte est sur l'accueil, sous les routines : une série ne
+vit que si on la voit tous les jours. La longueur de série alimente le moteur
+d'associations (`abstinenceAu`).
+
+## Routines temporaires
+
+Une routine peut porter `until` (une date). Après cette date, `isActiveOn`
+renvoie faux : elle disparaît toute seule, sans rien supprimer, et le passé
+reste vrai. Dans le gestionnaire elles vont dans un bloc « Terminées »
+replié — **jamais barrées au milieu des autres** : une liste pleine de lignes
+barrées pousse à supprimer, donc à perdre l'historique. Le barré a aussi été
+retiré des routines en pause.
 
 ## Pièges connus
 

@@ -167,6 +167,14 @@ Champs de saisie à **16 px minimum** : en dessous, iOS zoome à la saisie.
   (`feGaussianBlur`) — sans ça, le banc qui passe devant la lune se lit
   comme un anneau de Saturne.
 
+- **Les cartes de liens** (`.lien`, Analyse) — une carte dit UNE chose, dans
+  cet ordre : le titre en langue naturelle, la phrase avec les deux chiffres,
+  deux barres qui montrent l'écart, l'expérience à faire, puis les réserves
+  en petit. Le coefficient de corrélation est le dernier élément, derrière un
+  bouton : c'est la justification, pas l'information.
+  Les barres sont **relatives l'une à l'autre**, pas à un maximum absolu —
+  ce qu'on compare, c'est l'écart entre les deux groupes.
+
 - **Pas de barre en haut.** Elle floutait le contenu qui passait dessous et
   coupait l'aurore à l'endroit où elle doit être la plus vive. La marge haute
   de toutes les pages est la variable **`--top`**, encoche comprise ; le
