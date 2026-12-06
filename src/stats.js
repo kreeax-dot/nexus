@@ -22,6 +22,11 @@ export const LIENS_MIN_JOURS  = 25;
 export const LIENS_R_MIN      = 0.30;
 export const LIENS_FDR        = 0.10;
 export const LIENS_MAX_CARTES = 14;
+// Le seuil de la corrélation PARTIELLE — celle qui reste une fois retirée la
+// qualité générale de la journée. Il est plus bas que LIENS_R_MIN : on ne
+// demande pas au lien d'être aussi visible après neutralisation, on demande
+// seulement qu'il ne disparaisse pas.
+export const LIENS_RP_MIN     = 0.18;
 
 export const moy = a => a.reduce((x, y) => x + y, 0) / a.length;
 export const pearson = (xs, ys) => {
@@ -47,6 +52,24 @@ export const pDeR = (r, n) => {
   const z = Math.abs(Math.atanh(rr)) * Math.sqrt(n - 3);
   return Math.max(0, Math.min(1, 2 * (1 - 0.5 * (1 + erf(z / Math.SQRT2)))));
 };
+// ── NEUTRALISER L'EFFET « BONNE JOURNÉE » ────────────────────────────────────
+// Le piège numéro un de ce genre de moteur, et celui que Nour a vu tout seul :
+// les jours où il est lancé, il coche TOUT. Donc toutes ses habitudes sont
+// corrélées entre elles, et avec tous les scores, sans qu'aucune n'agisse sur
+// l'autre. Un seul facteur caché — « c'était un bon jour » — fabrique des
+// centaines de liens vrais et creux.
+//
+// La corrélation partielle répond exactement à ça : elle mesure ce qui reste
+// entre X et Y quand on a retiré de chacun ce que Z (ici le score du jour)
+// explique déjà. Si le lien n'est que l'effet « bon jour », il tombe à zéro.
+//
+//   r(X,Y|Z) = (rxy − rxz·ryz) / √((1−rxz²)(1−ryz²))
+export const partielle = (rxy, rxz, ryz) => {
+  const den = Math.sqrt(Math.max(0, 1 - rxz * rxz) * Math.max(0, 1 - ryz * ryz));
+  if (!(den > 1e-9)) return null;        // Z explique tout : rien à neutraliser
+  return Math.max(-1, Math.min(1, (rxy - rxz * ryz) / den));
+};
+
 // Retire la pente du temps. `ts` est l'écart en jours depuis le premier point
 // commun : deux séries mesurées à des dates irrégulières ne doivent pas être
 // « détendancées » comme si les points étaient équidistants.
@@ -61,11 +84,30 @@ export const sansTendance = (ts, vs) => {
 export const mediane = (a) => { const b = [...a].sort((x, y) => x - y); const m = b.length >> 1;
   return b.length % 2 ? b[m] : (b[m - 1] + b[m]) / 2; };
 
-// ─── LE CROISEMENT ───────────────────────────────────────────────────────────
+// Couper X en deux et comparer la moyenne de Y des deux côtés. « Les jours où
+// j'ai dormi plus de 7 h 18 » se comprend sans savoir ce qu'est un coefficient
+// de corrélation ; r = 0,7, non.
+// Pour une mesure qui ne vaut que 0 ou 1 (une habitude), la médiane peut
+// tomber sur 1 — et « plus grand que 1 » ne garde personne. On coupe donc à
+// 0,5 : fait / pas fait.
+export const coupe = (xs, ys, binaire = false) => {
+  const med = binaire ? 0.5 : mediane(xs);
+  const haut = [], bas = [];
+  for (let i = 0; i < xs.length; i++) (xs[i] > med ? haut : bas).push(ys[i]);
+  if (!haut.length || !bas.length) return null;
+  return { med, hautN: haut.length, basN: bas.length, hautY: moy(haut), basY: moy(bas) };
+};
+
+// ─── LE CROISEMENT ────────────────────────────────────────────────
 // `veilleDe` est injecté : ce fichier ne connaît rien aux dates, il ne sait
 // que demander « quelle est la clé de la veille de ce jour ». C'est ce qui
 // permet de le tester avec des jours numérotés 0, 1, 2…
-export function trouverLiens(vars, jours, veilleDe) {
+//
+// `opts.controle` est une série « jour → nombre » : le score global de la
+// journée. Elle ne sert pas à être croisée, elle sert à être RETIRÉE — voir
+// `partielle` plus haut.
+export function trouverLiens(vars, jours, veilleDe, opts = {}) {
+  const ctrl = opts.controle || null;
   const index = {}; jours.forEach((d, i) => { index[d] = i; });
   const lies = (a, b) => a.famille === b.famille
     || (a.contient || []).includes(b.id) || (b.contient || []).includes(a.id);
@@ -76,12 +118,20 @@ export function trouverLiens(vars, jours, veilleDe) {
   // qui explique pourquoi la correction est nécessaire.
   let essais = 0;
   const essai = (X, Y, decale) => {
-    const xs = [], ys = [], ts = [];
+    const xs = [], ys = [], ts = [], zs = [];
+    // Le contrôle est pris le jour de X : c'est la journée dont on veut
+    // retirer la « qualité générale », puisque c'est elle qui est soupçonnée
+    // d'avoir fait cocher X. En même jour, c'est la même journée des deux
+    // côtés de toute façon.
+    let zComplet = !!ctrl;
     for (const d of jours) {
       const dx = decale ? veilleDe(d) : d;
       const vx = X.vals[dx], vy = Y.vals[d];
       if (vx == null || vy == null) continue;
       xs.push(vx); ys.push(vy); ts.push(index[d]);
+      const vz = ctrl ? ctrl[dx] : null;
+      if (vz == null) zComplet = false;
+      zs.push(vz);
     }
     const n = xs.length;
     if (n < LIENS_MIN_JOURS) return;
@@ -94,7 +144,7 @@ export function trouverLiens(vars, jours, veilleDe) {
     // corriger que sur une vingtaine de tests au lieu de huit cents, et
     // quatorze liens de bruit pur passaient. Le seuil sur r sert à ne pas
     // montrer un lien vrai mais invisible : il s'applique APRÈS.
-    brut.push({ X, Y, decale, xs, ys, ts, n, r, p: pDeR(r, n) });
+    brut.push({ X, Y, decale, xs, ys, ts, zs: zComplet ? zs : null, n, r, p: pDeR(r, n) });
   };
   for (let i = 0; i < vars.length; i++) {
     for (let j = i + 1; j < vars.length; j++) {
@@ -137,35 +187,107 @@ export function trouverLiens(vars, jours, veilleDe) {
     const r3 = pearson(sansTendance(t.ts, t.xs), sansTendance(t.ts, t.ys));
     if (Math.sign(r3) !== Math.sign(t.r) || Math.abs(r3) < 0.20 || pDeR(r3, t.n) > 0.05) continue;
 
+    // 3. sans l'effet « bonne journée ».
+    //
+    // On ne neutralise pas un score par lui-même : retirer le score du jour
+    // d'une paire qui contient déjà un score ne laisserait rien.
+    const neutralisable = !!t.zs && t.X.famille !== "score" && t.Y.famille !== "score";
+    let rp = null;
+    if (neutralisable) {
+      rp = partielle(t.r, pearson(t.xs, t.zs), pearson(t.ys, t.zs));
+    }
+    // Pour une paire dont les DEUX côtés sont des choses que Nour décide de
+    // faire (deux habitudes, une habitude et le travail profond…), la
+    // neutralisation est OBLIGATOIRE : sans elle on n'affiche que l'effet
+    // « ce jour-là j'étais lancé », dit quinze fois.
+    // Pour une paire qui traverse deux mondes (une habitude et le sommeil,
+    // une note du soir et les pas), on calcule quand même la partielle et on
+    // la DIT sur la carte, mais on ne jette pas : le score du jour est là
+    // très souvent un maillon de la chaîne, pas un facteur caché, et
+    // neutraliser un maillon efface un lien réel.
+    const memeMonde = !!t.X.monde && t.X.monde === t.Y.monde;
+    if (memeMonde && t.X.monde === "conduite") {
+      if (rp == null || Math.sign(rp) !== Math.sign(t.r)
+          || Math.abs(rp) < LIENS_RP_MIN || pDeR(rp, t.n - 1) > 0.10) continue;
+    }
+
     // Présentation : on coupe X à sa médiane et on compare la moyenne de Y
-    // des deux côtés. « Les jours où j'ai dormi plus de 7 h 18 » se comprend
-    // sans savoir ce qu'est un coefficient de corrélation ; r = 0,7, non.
-    const med = mediane(t.xs);
-    const hautY = [], basY = [];
-    for (let i = 0; i < t.n; i++) (t.xs[i] > med ? hautY : basY).push(t.ys[i]);
-    if (hautY.length < 5 || basY.length < 5) continue;
+    // des deux côtés.
+    const c = coupe(t.xs, t.ys, !!t.X.binaire);
+    if (!c || c.hautN < 5 || c.basN < 5) continue;
 
     solides.push({
-      ...t, r2, r3, med,
-      hautN: hautY.length, basN: basY.length,
-      hautY: moy(hautY), basY: moy(basY),
+      ...t, r2, r3, rp, neutralisable, ...c,
       force: Math.abs(t.r),
+      croise: !memeMonde,
     });
   }
 
   // Un même couple peut ressortir en même jour ET en décalé : on ne garde que
   // la version la plus forte, sinon la page répète deux fois la même idée.
-  // Deux habitudes cochées dans la même séance (pompes et abdos) sont
-  // fortement liées sans rien apprendre de neuf. On ne les cache pas — elles
-  // disent quand même quelque chose — mais elles passent APRÈS les liens qui
-  // traversent deux mondes différents (sommeil et travail, prière et humeur),
-  // sinon les six premières cartes ne parlent que d'elles.
-  const duo = (l) => (l.X.id.startsWith("hab_") && l.Y.id.startsWith("hab_")) ? 1 : 0;
+  //
+  // L'ORDRE compte autant que le filtre. Un lien qui traverse deux mondes
+  // (le sommeil et l'humeur, la prière et le travail) apprend quelque chose
+  // qu'on ne pouvait pas deviner. Deux habitudes cochées dans la même séance,
+  // non : c'est la même séance. Les premiers passent donc devant, et les
+  // dernières ferment la marche sans être cachées.
+  const rang = (l) => {
+    if (l.X.id.startsWith("hab_") && l.Y.id.startsWith("hab_")) return 2;
+    return l.croise ? 0 : 1;
+  };
   const parCouple = new Map();
-  for (const l of solides.sort((a, b) => (duo(a) - duo(b)) || (b.force - a.force))) {
+  for (const l of solides.sort((a, b) => (rang(a) - rang(b)) || (b.force - a.force))) {
     const cle = [l.X.id, l.Y.id].sort().join("|");
     if (!parCouple.has(cle)) parCouple.set(cle, l);
   }
   return { liens: [...parCouple.values()].slice(0, LIENS_MAX_CARTES), testes: essais, candidats: m };
 }
 
+// ─── UNE SEULE QUESTION, POSÉE À LA MAIN ───────────────────────────────
+// `trouverLiens` explore à l'aveugle : huit cents croisements, donc une
+// correction sévère, donc un seuil élevé et peu de cartes. C'est la bonne
+// manière de CHERCHER.
+//
+// Mais quand on choisit soi-même les deux mesures — « mon humeur et mon
+// sommeil » — il n'y a plus qu'UN test. La pénalité pour tests multiples
+// n'existe que parce que la machine en a fait huit cents : elle ne s'applique
+// pas ici. C'est pour ça que cette fonction ne filtre rien et rend tout, y
+// compris « on ne voit rien », qui est une réponse.
+//
+// Elle rend les DEUX sens de lecture, parce que c'est ainsi qu'on y pense :
+// « les jours où j'ai bien dormi, mon humeur était… » et « les jours où mon
+// humeur était bonne, j'avais dormi… ». C'est la même statistique vue des
+// deux bouts, et la seconde formulation est souvent la plus parlante.
+export const CROISE_MIN_JOURS = 12;
+
+export function croiser(X, Y, jours, veilleDe, opts = {}) {
+  const decale = !!opts.decale;
+  const ctrl = opts.controle || null;
+  const xs = [], ys = [], zs = [];
+  let zComplet = !!ctrl;
+  for (const d of jours) {
+    const dx = decale ? veilleDe(d) : d;
+    const vx = X.vals[dx], vy = Y.vals[d];
+    if (vx == null || vy == null) continue;
+    xs.push(vx); ys.push(vy);
+    const vz = ctrl ? ctrl[dx] : null;
+    if (vz == null) zComplet = false;
+    zs.push(vz);
+  }
+  const n = xs.length;
+  if (n < CROISE_MIN_JOURS) return { n, assez: false };
+  const r = pearson(xs, ys);
+  if (!isFinite(r)) return { n, assez: false };
+  const neutralisable = zComplet && X.famille !== "score" && Y.famille !== "score";
+  const rp = neutralisable ? partielle(r, pearson(xs, zs), pearson(ys, zs)) : null;
+  // La tendance du temps : même réserve que pour l'exploration, dite au lieu
+  // d'être un filtre — ici c'est Nour qui juge.
+  const ts = xs.map((_, i) => i);
+  const rT = pearson(sansTendance(ts, xs), sansTendance(ts, ys));
+  return {
+    n, assez: true, r, p: pDeR(r, n), rp, neutralisable, rT,
+    xs, ys,
+    sens1: coupe(xs, ys, !!X.binaire),
+    sens2: coupe(ys, xs, !!Y.binaire),
+  };
+}

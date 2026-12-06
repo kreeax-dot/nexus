@@ -144,8 +144,15 @@ Champs de saisie à **16 px minimum** : en dessous, iOS zoome à la saisie.
   défaut ; la case ouverte prend toute la largeur **à sa place dans la
   grille**, pour que rien ne saute.
 - **`.seg`** — segmenté iOS : la pastille **glisse**, elle n'apparaît pas.
-- **Barre d'onglets** — cinq pastilles rondes posées sur le noir. L'onglet
-  actif est **or**. Il a été blanc tant que l'assistant occupait la barre
+- **Barre d'onglets** — **cinq** pastilles rondes posées sur le noir. Elles
+  ont été six avec le Jardin, le temps que « Moi » en sorte : six obligeaient
+  à les rogner à 52 px sur un iPhone mini, cinq tiennent à 58. Le profil est
+  devenu **`.hero-moi`**, un bouton rond en haut à droite de l'accueil — la
+  place où l'on cherche son avatar. Il emprunte la matière de `.hero-chip`
+  (noir translucide, texte clair) pour la même raison : lisible sur la nuit
+  comme sur l'or vif du mode jour, sans un seul conditionnel. Il disparaît
+  ≥ 980 px, où la barre latérale reprend les six destinations.
+  L'onglet actif est **or**. Il a été blanc tant que l'assistant occupait la barre
   (deux pastilles dorées voisines sont indistinguables) ; l'assistant parti,
   la raison tombe.
   Une feuille ouverte fait **descendre la barre hors de l'écran**
@@ -174,6 +181,18 @@ Champs de saisie à **16 px minimum** : en dessous, iOS zoome à la saisie.
   bouton : c'est la justification, pas l'information.
   Les barres sont **relatives l'une à l'autre**, pas à un maximum absolu —
   ce qu'on compare, c'est l'écart entre les deux groupes.
+
+- **« Croiser deux mesures »** (`.croix-*`, sous les cartes) — deux listes
+  groupées par monde, un segment même jour / la veille, puis la réponse. Elle
+  s'ouvre par un **verdict en un mot** (Net, Visible, Une tendance, Rien de
+  visible) et non par un chiffre : c'est l'état de la question, et le r et le
+  p viennent après, en petit. Les deux sens de lecture sont deux blocs
+  distincts, avec leur étiquette en capitales — c'est la même statistique vue
+  des deux bouts, et les séparer est la seule façon de rendre l'ambiguïté
+  visible plutôt que de choisir un sens à la place du lecteur.
+  Le nuage de points **disparaît quand les deux mesures sont des oui/non** :
+  quatre points dans quatre coins ont l'air d'une information et n'en sont
+  pas une.
 
 - **Pas de barre en haut.** Elle floutait le contenu qui passait dessous et
   coupait l'aurore à l'endroit où elle doit être la plus vive. La marge haute

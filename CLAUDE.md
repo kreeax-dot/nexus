@@ -67,7 +67,7 @@ bruit pur passaient.
 Il n'y a **pas** de typecheck : le projet est en JavaScript. Le contrôle
 avant de pousser, c'est `npm run build` **et** `npm test`.
 
-`npm run lint` remonte **16 erreurs et 5 avertissements** — c'est la
+`npm run lint` remonte **15 erreurs et 5 avertissements** — c'est la
 référence : si le compte monte, c'est que le changement en cours en a ajouté.
 Elles sont antérieures au rapatriement (essentiellement
 `react-hooks/set-state-in-effect`) et ne bloquent pas le build. Ne pas les « corriger » en
@@ -337,9 +337,13 @@ Le ciel suit la **moyenne des sept derniers jours** (jour actif compris, donc
 il s'éclaircit à mesure qu'on coche) : c'est ce que Nour a demandé, et c'est
 la bonne échelle — une journée ratée ne doit pas effacer une semaine gagnée.
 
-La barre d'onglets est passée à **six pastilles** et c'est sa limite :
-6×52 + 5×6 + 2×12 = 366 px, soit la largeur d'un iPhone mini. Une septième
-destination demandera autre chose.
+La barre d'onglets est repassée à **cinq pastilles** le 7 décembre 2026 :
+« Moi » en est sorti (c'est le profil, on y va une fois par semaine) et vit
+désormais en **bouton rond en haut à droite de l'accueil**, `.hero-moi`, là
+où l'on cherche son avatar. Il est masqué ≥ 980 px, où la barre latérale
+affiche les six destinations (`TABS` pour le côté, `TABS_BAS` pour le bas).
+Les cinq pastilles tiennent à 58 px sur un iPhone mini : 5×58 + 4×8 + 2×12 =
+346 px. Une sixième destination quotidienne redemanderait du rognage.
 
 ## Les analyses : « Ce que je remarque »
 
@@ -355,7 +359,25 @@ SpO2, travail profond, sport, dépenses, série d'abstinence, et les habitudes
 une par une. Une variable n'entre que si elle est mesurée ≥ 25 jours et
 qu'elle varie ; une binaire doit avoir au moins 8 jours dans chaque cas.
 
-Les trois filtres (`trouverLiens`, dans `stats.js`), et il ne faut en retirer
+**Deux croisements ne sont JAMAIS testés**, parce qu'ils sont vrais sans rien
+apprendre. C'est Nour qui l'a vu : « si je coche NO D, mon score de la
+catégorie au-dessus augmente, ça paraît logique ».
+
+1. **Une habitude avec un score, quel qu'il soit.** L'habitude est DANS le
+   score global, et les scores de domaine montent ensemble les bons jours.
+   Chaque habitude déclare donc `contient: tousScores`. (C'était déjà exclu
+   pour son propre domaine ; les quatre autres passaient encore.)
+2. **Deux choses qu'il décide toutes les deux** (monde `conduite`) qui ne
+   résistent pas à la neutralisation décrite plus bas.
+
+Chaque mesure porte un **`monde`** : `corps` (la montre), `ressenti` (les cinq
+notes du soir), `conduite` (habitudes, scores, travail profond, sport,
+abstinence), `argent`. Un lien qui TRAVERSE deux mondes apprend quelque chose ;
+un lien à l'intérieur de `conduite` est presque toujours l'effet « ce jour-là
+j'étais lancé ». L'ordre d'affichage suit ça : croisé d'abord, même monde
+ensuite, deux habitudes en dernier.
+
+Les filtres (`trouverLiens`, dans `stats.js`), et il ne faut en retirer
 aucun :
 
 1. **Benjamini-Hochberg sur TOUS les croisements tentés**, pas sur ceux qui
@@ -367,6 +389,29 @@ aucun :
    créer un lien.
 3. **Retrait de la tendance commune** : deux choses qui montent toutes les
    deux au fil des mois sont corrélées sans avoir de rapport.
+4. **Neutralisation de l'effet « bonne journée »** (corrélation partielle
+   `partielle()`, contrôle = le score global du jour de X). C'est le
+   quatrième filtre, ajouté le 7 décembre 2026. Il est **obligatoire** pour
+   une paire `conduite` × `conduite` — sans contrôle disponible, elle est
+   refusée (échec fermé : afficher par défaut reviendrait à afficher
+   exactement ce qu'on écarte). Pour une paire qui traverse deux mondes il
+   est **calculé et dit sur la carte, sans filtrer** : le score du jour y est
+   souvent un maillon de la chaîne (je me lève tôt → je coche plus → je dors
+   mieux) et non un facteur caché ; neutraliser un maillon efface un lien
+   réel. On ne neutralise jamais une paire qui contient déjà un score.
+
+**« Croiser deux mesures »** (sous les cartes) ne filtre rien, et c'est
+correct : quand Nour choisit lui-même la paire, il n'y a qu'UN test, donc
+aucune pénalité pour tests multiples à appliquer — elle n'existait que parce
+que la machine en avait fait huit cents. C'est ce qui répond à ses questions
+précises (« mon sommeil joue-t-il sur mon humeur ») là où l'exploration se
+tait. Les deux sens de lecture sont affichés, parce que c'est ainsi qu'il les
+formule, et le calcul ne sait pas les distinguer. S'il choisit une paire
+arithmétique (une habitude et un score), un bandeau rouge le dit.
+
+**« Ce qui manque encore »** liste les mesures écartées faute de jours
+(« Sommeil · 1/25 j »). Sans ça la page répond « aucun lien » à une question
+qu'elle n'a jamais pu poser.
 
 La fenêtre est **adaptative** : elle recule depuis le jour actif jusqu'à
 tenir 60 jours suivis, au maximum un an. Une fenêtre fixe de 90 jours ne
@@ -472,7 +517,7 @@ retiré des routines en pause.
 - **Un seul fichier de 4 100 lignes.** Avant d'éditer `src/App.jsx`, repérer
   la section par `grep -n` plutôt que de lire le fichier entier.
 
-- **Le bundle fait 670 Ko** (198 Ko gzip) et Vite le signale à chaque build.
+- **Le bundle fait 772 Ko** (231 Ko gzip) et Vite le signale à chaque build.
   C'est connu, ce n'est pas une régression.
 
 ## Sauvegardes

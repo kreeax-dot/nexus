@@ -2,7 +2,7 @@ import { Fragment, useId, useState, useEffect, useRef, useCallback, useMemo } fr
 // Le calcul des associations vit à part : c'est la seule partie de
 // l'application qu'on ne peut pas vérifier en regardant l'écran, donc la
 // seule qui a des tests (node scripts/test-stats.mjs).
-import { moy, trouverLiens, LIENS_MIN_JOURS } from "./stats.js";
+import { moy, trouverLiens, croiser, LIENS_MIN_JOURS, CROISE_MIN_JOURS } from "./stats.js";
 import { initializeApp } from "firebase/app";
 import {
   initializeFirestore, persistentLocalCache, persistentMultipleTabManager,
@@ -761,6 +761,15 @@ const TABS = [
   {id:"me",      icon:"user",         l:"Moi"},
 ];
 
+// La barre du bas n'en montre que CINQ. « Moi » est le profil : on y va une
+// fois par semaine, pas six fois par jour. Il occupait une pastille sur six
+// dans la seule barre où la place est comptée (6×52 + 5×6 + 2×12 = 366 px,
+// la largeur d'un iPhone mini) et poussait les cinq destinations
+// quotidiennes à 44 px sur les petits écrans. Il est désormais un bouton en
+// haut à droite de l'accueil, là où l'on cherche son propre avatar.
+// La barre latérale (≥ 980 px) le garde : là, la place ne manque pas.
+const TABS_BAS = TABS.filter(t => t.id !== "me");
+
 // ─── FOCUS TIMER (global, persistent) ────────────────────────────────────────
 // Elapsed is derived from Date.now() - startTs so it is:
 //   • correct after navigating between tabs (state lives at App root)
@@ -1123,7 +1132,7 @@ export default function App() {
 
         <nav className="growth-bottom" aria-label="Navigation principale">
           <div className="growth-bottom-inner">
-            {TABS.map(t=>(
+            {TABS_BAS.map(t=>(
               <Fragment key={t.id}>
                 {/* Pas d'étiquette sous l'icône : à cette taille elle se
                     coupait (« Tâc… », « Ana… »), ce qui est pire que pas de
@@ -1411,6 +1420,23 @@ export default function App() {
         .hero-chip-date{text-transform:capitalize}
         .hero-chip-btn{cursor:pointer;font-family:inherit;transition:transform .15s var(--quick)}
         .hero-chip-btn:active{transform:scale(.94)}
+        /* Le bouton « Moi ». Il est rond et il est seul à l'être dans le
+           héros : c'est ce qui le fait lire comme un avatar et pas comme une
+           étiquette. Il ne prend pas l'or — l'or, dans le héros, dit « tenu ». */
+        .hero-moi{
+          flex:0 0 auto;width:32px;height:32px;border-radius:50%;
+          display:inline-flex;align-items:center;justify-content:center;
+          /* Même matière que .hero-chip — sombre et translucide — pour la
+             même raison : lisible sur le noir comme sur l'or vif du mode
+             jour, sans un seul conditionnel à maintenir. Un fond blanc
+             translucide disparaîtrait dès que le jour se lève. */
+          background:rgba(0,0,0,.40);border:1px solid rgba(255,255,255,.12);
+          backdrop-filter:blur(10px);-webkit-backdrop-filter:blur(10px);
+          color:#EDEDF0;cursor:pointer;font-family:inherit;
+          transition:transform .15s var(--quick), background .2s;
+        }
+        .hero-moi:active{transform:scale(.9)}
+        @media (min-width:980px){ .hero-moi{display:none} }
 
         .hero-label{
           text-align:center;margin-top:10px;transition:color .55s linear;
@@ -1636,6 +1662,34 @@ export default function App() {
         .nuage-leg{display:flex;flex-wrap:wrap;gap:4px 14px;margin-top:6px;
                    font-size:11px;color:${C.text4};font-weight:600}
 
+        /* ── Croiser deux mesures : la question qu'on pose soi-même ───────── */
+        .croix-choix{display:grid;grid-template-columns:1fr auto 1fr;gap:8px;align-items:center}
+        .croix-et{font-size:12px;font-weight:700;color:${C.text4};padding:0 2px}
+        .croix-quand{display:flex;gap:6px;margin-top:10px}
+        .croix-quand button{
+          flex:1;padding:8px 6px;border-radius:${R.sm}px;cursor:pointer;
+          font-family:${FONT};font-size:11.5px;font-weight:600;
+          background:${C.bg2};border:1px solid ${C.border};color:${C.text3};
+          transition:color .2s, background .2s, border-color .2s;
+        }
+        .croix-quand button.on{
+          background:rgba(${GOLD_RGB},.10);border-color:rgba(${GOLD_RGB},.3);color:${C.goldL};
+        }
+        .croix-verdict{
+          display:flex;align-items:baseline;gap:9px;margin:14px 0 2px;
+        }
+        .croix-verdict b{font-size:15px;font-weight:800;letter-spacing:-.2px;color:${C.text}}
+        .croix-verdict b.on{color:${C.gold}}
+        .croix-verdict span{font-size:12px;color:${C.text3};line-height:1.45}
+        .croix-sens{
+          margin-top:11px;padding:10px 12px;border-radius:${R.sm}px;
+          background:${C.card2};border:1px solid ${C.border};
+          font-size:12.5px;line-height:1.55;color:${C.text2};
+        }
+        .croix-sens b{color:${C.text};font-weight:700}
+        .croix-sens em{display:block;font-style:normal;font-size:10.5px;font-weight:700;
+                       letter-spacing:.4px;text-transform:uppercase;color:${C.text4};margin-bottom:4px}
+
         /* ── Châssis ──────────────────────────────────────────────────────── */
         .growth-app{
           min-height:100vh;background:transparent;color:${C.text};font-family:${FONT};
@@ -1711,18 +1765,17 @@ export default function App() {
           box-shadow:0 0 30px -6px rgba(${GOLD_RGB},.55), 0 10px 26px -14px rgba(0,0,0,.9), 0 1px 0 rgba(255,255,255,.45) inset;
         }
         .growth-bottom-tab:active{transform:scale(.9)}
-        /* Six pastilles, depuis l'arrivée du Jardin. La largeur se calcule :
-           6×52 + 5×6 + 2×12 = 366 px, donc ça tient sur un iPhone mini (375).
-           Au-dessus de 400 px de large on les laisse respirer. C'est la limite
-           de la barre : une septième destination demandera autre chose. */
-        .growth-bottom-inner{gap:6px}
-        .growth-bottom-tab{width:52px;height:52px}
-        @media (min-width:400px){
-          .growth-bottom-tab{width:55px;height:55px}
-          .growth-bottom-inner{gap:7px}
+        /* CINQ pastilles. Elles étaient six avec le Jardin, et « Moi » a pris
+           la porte : 5×58 + 4×8 + 2×12 = 346 px, donc elles tiennent à leur
+           taille pleine sur un iPhone mini (375) au lieu d'être rabotées à
+           52 px. C'est la limite de la barre : une sixième destination
+           quotidienne redemanderait du rognage. */
+        @media (max-width:374px){
+          .growth-bottom-tab{width:52px;height:52px}
+          .growth-bottom-inner{gap:6px}
         }
-        @media (max-width:360px){
-          .growth-bottom-tab{width:44px;height:44px}
+        @media (max-width:330px){
+          .growth-bottom-tab{width:46px;height:46px}
           .growth-bottom-inner{gap:5px}
         }
 
@@ -1824,7 +1877,7 @@ export default function App() {
 // ═══════════════════════════════════════════════════════════════════════════════
 // TODAY
 // ═══════════════════════════════════════════════════════════════════════════════
-function TodayTab({habits,completions,toggle,activeDayKey,setActiveDayKey,score,body,setJournal,tasks,setTasks,workSess,persRoutines,setPersRoutines,health,streaks,setStreaks}) {
+function TodayTab({habits,completions,toggle,activeDayKey,setActiveDayKey,score,body,setJournal,tasks,setTasks,workSess,persRoutines,setPersRoutines,health,streaks,setStreaks,setTab}) {
   const [viewDay, setViewDay] = useState(activeDayKey);
   const today = todayStr();
   useEffect(()=>{ setViewDay(activeDayKey); }, [activeDayKey]);
@@ -2010,12 +2063,22 @@ function TodayTab({habits,completions,toggle,activeDayKey,setActiveDayKey,score,
             <div className="hero-inner">
               <div className="hero-top">
                 <span className="hero-chip hero-chip-date">{fmtShort(viewDay)}</span>
-                {!isActive && (
-                  <button onClick={()=>setViewDay(activeDayKey)} className="hero-chip hero-chip-btn"
-                    title="Revenir au jour actif">
-                    <Icon name="rotate" size={12}/> Jour actif
+                <div style={{display:"flex",alignItems:"center",gap:8}}>
+                  {!isActive && (
+                    <button onClick={()=>setViewDay(activeDayKey)} className="hero-chip hero-chip-btn"
+                      title="Revenir au jour actif">
+                      <Icon name="rotate" size={12}/> Jour actif
+                    </button>
+                  )}
+                  {/* « Moi » est ici et nulle part ailleurs sur téléphone : c'est
+                      le profil, on y va une fois par semaine. En haut à droite
+                      de l'accueil, c'est là que tout le monde cherche son
+                      avatar — et ça rend une pastille à la barre du bas. */}
+                  <button onClick={()=>setTab("me")} className="hero-moi"
+                    aria-label="Moi" title="Moi">
+                    <Icon name="user" size={16}/>
                   </button>
-                )}
+                </div>
               </div>
 
               <div className="hero-label" style={{color:encre2}}>
@@ -2935,18 +2998,39 @@ const LIENS_SUIVIS_CIBLE = 60;  // on élargit jusqu'à tenir ce nombre de jours
 // Tout ce que l'application sait d'une journée, ramené à un nombre par jour.
 // Une variable n'entre dans le jeu que si elle est mesurée assez souvent ET
 // si elle varie : une mesure constante ne peut rien expliquer.
+//
+// CHAQUE MESURE PORTE SON MONDE, et ce n'est pas décoratif :
+//
+//   corps     — ce que la montre mesure pendant que Nour dort ou marche.
+//               Il ne le décide pas.
+//   ressenti  — les cinq notes du soir. Il les donne, il ne les fabrique pas.
+//   conduite  — ce qu'il DÉCIDE de faire : cocher une habitude, travailler,
+//               faire du sport, tenir sa série. Les scores en font partie :
+//               ce sont des sommes de conduites.
+//   argent    — les dépenses.
+//
+// Un lien qui TRAVERSE deux mondes apprend quelque chose : « quand je prie le
+// fajr à l'heure, je dors mieux » relie une décision à une mesure. Un lien
+// à l'intérieur du monde « conduite » n'apprend presque jamais rien : les
+// jours où on est lancé, on coche tout. C'est ce que `monde` permet de
+// distinguer — voir trouverLiens dans stats.js.
 function variablesQuotidiennes({ habits, completions, journal, workSess, finance, health, streaks, sportLog, score, jours }) {
   const out = [];
+  // Ce qui a été écarté, et pourquoi. Sans ça, une mesure qui n'a pas assez de
+  // jours disparaît en silence : la page répond « aucun lien » à une question
+  // qu'elle n'a jamais pu poser. Nour demande « est-ce que mon sommeil joue
+  // sur mon humeur » ; il doit lire « sommeil : 6 jours sur 25 », pas rien.
+  const manquent = [];
   const suivi = (d) => {
     const c = completions?.[d];
     return (c && Object.values(c).some(Boolean)) || !!journal?.[d];
   };
   const ajoute = (id, label, unite, fmt, vals, extra = {}) => {
     const n = Object.keys(vals).length;
-    if (n < LIENS_MIN_JOURS) return;
+    if (n < LIENS_MIN_JOURS) { manquent.push({ id, label, n, pourquoi: "jours" }); return; }
     const arr = Object.values(vals);
     const niveaux = new Set(arr);
-    if (niveaux.size < 2) return;                 // constante : elle n'explique rien
+    if (niveaux.size < 2) { manquent.push({ id, label, n, pourquoi: "fixe" }); return; }
     // Une habitude vaut 0 ou 1 : c'est une variable parfaitement valable (la
     // corrélation revient à comparer les deux groupes), à condition que les
     // deux cas existent vraiment. Une habitude cochée trois fois sur soixante
@@ -2955,9 +3039,10 @@ function variablesQuotidiennes({ habits, completions, journal, workSess, finance
       const [a0] = [...niveaux];
       const k = arr.filter(v => v === a0).length;
       const rare = Math.min(k, n - k);
-      if (rare < 8) return;
+      if (rare < 8) { manquent.push({ id, label, n, pourquoi: "rare" }); return; }
     }
     out.push({ id, label, unite, fmt, vals, binaire: niveaux.size === 2 && [...niveaux].every(v => v === 0 || v === 1),
+               monde: extra.monde || "conduite",
                famille: extra.famille || id, contient: extra.contient || [] });
   };
 
@@ -2970,11 +3055,24 @@ function variablesQuotidiennes({ habits, completions, journal, workSess, finance
   const n1 = (x) => Math.round(x * 10) / 10;
   const hhmm = (x) => `${Math.floor(x)} h ${String(Math.round((x % 1) * 60)).padStart(2, "0")}`;
 
-  // Score global et par domaine. Le global « contient » les domaines : les
-  // croiser reviendrait à corréler une somme avec un de ses termes.
+  // Score global et par domaine.
+  //
+  // Tous les scores portent la MÊME famille, donc aucun n'est croisé avec un
+  // autre : corréler une somme avec un de ses termes ne dit rien.
+  //
+  // Et SURTOUT : plus bas, chaque habitude déclare `contient` TOUS les scores,
+  // pas seulement celui de son domaine. C'est la remarque de Nour, mot pour
+  // mot : « si je coche NO D, mon score de la catégorie au-dessus augmente,
+  // ça paraît logique ». C'était déjà exclu pour le domaine de l'habitude,
+  // ça ne l'était pas pour les quatre autres — or ils montent ensemble les
+  // bons jours, donc la machine « trouvait » « Score Health ↑ va avec
+  // 10 pompes », qui n'est rien d'autre que « ce jour-là j'étais lancé ».
+  // Le score garde en revanche le droit d'être croisé avec le corps, le
+  // ressenti et l'argent — là, il y a quelque chose à apprendre.
   const domaines = Object.keys(CATS);
+  const tousScores = ["score", ...domaines.map(c => "score_" + c)];
   ajoute("score", "Score du jour", "%", v => `${Math.round(v)} %`,
-    parJour(d => score(d).pct, suivi), { famille: "score", contient: domaines.map(c => "score_" + c) });
+    parJour(d => score(d).pct, suivi), { famille: "score" });
   for (const cat of domaines) {
     ajoute("score_" + cat, `Score ${cat}`, "%", v => `${Math.round(v)} %`,
       parJour(d => {
@@ -2991,26 +3089,26 @@ function variablesQuotidiennes({ habits, completions, journal, workSess, finance
   for (const c of CHECKIN) {
     ajoute("ck_" + c.id, c.l, "/10", v => `${n1(v)} /10`,
       parJour(d => { const x = journal?.[d]?.checkin?.[c.id]; return x == null ? null : Number(x); }),
-      { famille: "checkin" });
+      { famille: "checkin", monde: "ressenti" });
   }
 
   // La montre. Sommeil et temps éveillé sont mécaniquement liés : on les
   // marque de la même famille pour ne pas « découvrir » qu'ils vont ensemble.
   const H = health || {};
-  ajoute("sommeil", "Sommeil", "h", hhmm, parJour(d => { const m = H[d]?.sleepMin; return m == null ? null : m / 60; }), { famille: "nuit" });
-  ajoute("eveil", "Éveil nocturne", "min", v => `${Math.round(v)} min`, parJour(d => H[d]?.awakeMin ?? null), { famille: "nuit" });
+  ajoute("sommeil", "Sommeil", "h", hhmm, parJour(d => { const m = H[d]?.sleepMin; return m == null ? null : m / 60; }), { famille: "nuit", monde: "corps" });
+  ajoute("eveil", "Éveil nocturne", "min", v => `${Math.round(v)} min`, parJour(d => H[d]?.awakeMin ?? null), { famille: "nuit", monde: "corps" });
   ajoute("lever", "Heure de réveil", "h", hhmm, parJour(d => {
     const e = H[d]?.sleepEnd; if (!e) return null;
     const t = new Date(e); if (isNaN(t)) return null;
     return t.getHours() + t.getMinutes() / 60;
-  }), { famille: "nuit" });
-  ajoute("pas", "Pas", "pas", v => `${Math.round(v).toLocaleString("fr-FR")} pas`, parJour(d => H[d]?.steps ?? null));
-  ajoute("kcal", "Énergie active", "kcal", v => `${Math.round(v)} kcal`, parJour(d => H[d]?.activeKcal ?? null));
-  ajoute("exo", "Minutes d'exercice", "min", v => `${Math.round(v)} min`, parJour(d => H[d]?.exerciseMin ?? null));
-  ajoute("fcrepos", "FC au repos", "bpm", v => `${Math.round(v)} bpm`, parJour(d => H[d]?.restingHr ?? null));
-  ajoute("hrv", "Variabilité cardiaque", "ms", v => `${Math.round(v)} ms`, parJour(d => H[d]?.hrv ?? null));
-  ajoute("resp", "Fréquence respiratoire", "/min", v => `${n1(v)} /min`, parJour(d => H[d]?.respRate ?? null));
-  ajoute("spo2", "Oxygène du sang", "%", v => `${n1(v)} %`, parJour(d => H[d]?.spo2 ?? null));
+  }), { famille: "nuit", monde: "corps" });
+  ajoute("pas", "Pas", "pas", v => `${Math.round(v).toLocaleString("fr-FR")} pas`, parJour(d => H[d]?.steps ?? null), { monde: "corps" });
+  ajoute("kcal", "Énergie active", "kcal", v => `${Math.round(v)} kcal`, parJour(d => H[d]?.activeKcal ?? null), { monde: "corps" });
+  ajoute("exo", "Minutes d'exercice", "min", v => `${Math.round(v)} min`, parJour(d => H[d]?.exerciseMin ?? null), { monde: "corps" });
+  ajoute("fcrepos", "FC au repos", "bpm", v => `${Math.round(v)} bpm`, parJour(d => H[d]?.restingHr ?? null), { monde: "corps" });
+  ajoute("hrv", "Variabilité cardiaque", "ms", v => `${Math.round(v)} ms`, parJour(d => H[d]?.hrv ?? null), { monde: "corps" });
+  ajoute("resp", "Fréquence respiratoire", "/min", v => `${n1(v)} /min`, parJour(d => H[d]?.respRate ?? null), { monde: "corps" });
+  ajoute("spo2", "Oxygène du sang", "%", v => `${n1(v)} %`, parJour(d => H[d]?.spo2 ?? null), { monde: "corps" });
 
   // Travail profond : zéro est une vraie valeur un jour suivi.
   const wByDay = {};
@@ -3031,7 +3129,7 @@ function variablesQuotidiennes({ habits, completions, journal, workSess, finance
     const parDate = {};
     for (const t of fin) parDate[t.date] = (parDate[t.date] || 0) + (Number(t.amount) || 0);
     ajoute("depenses", "Dépenses", "€", v => `${Math.round(v)} €`,
-      parJour(d => (d >= a && d <= b) ? (parDate[d] || 0) : null));
+      parJour(d => (d >= a && d <= b) ? (parDate[d] || 0) : null), { monde: "argent" });
   }
 
   // La série d'abstinence : sa longueur ce jour-là.
@@ -3052,10 +3150,10 @@ function variablesQuotidiennes({ habits, completions, journal, workSess, finance
     .slice(0, 12);
   for (const { h, vals } of candidates) {
     ajoute("hab_" + h.id, h.label, "", v => (v >= 0.5 ? "fait" : "pas fait"), vals,
-      { famille: "hab_" + h.id, contient: ["score", "score_" + h.cat] });
+      { famille: "hab_" + h.id, contient: tousScores });
   }
 
-  return out;
+  return { vars: out, manquent };
 }
 
 // ─── LE NUAGE DE POINTS ──────────────────────────────────────────────────────
@@ -3104,6 +3202,11 @@ const NuagePoints = ({ xs, ys, labelX, labelY }) => {
 };
 
 // ─── UNE CARTE ───────────────────────────────────────────────────────────────
+// Un coefficient dit à la française : « +0,42 », pas « 0.42 ». Et toujours
+// deux décimales : « +0,3 » à côté de « +0,44 » se lit comme une autre
+// précision, alors que c'est le même calcul.
+const rr = (x) => (x > 0 ? "+" : x < 0 ? "\u2212" : "") + Math.abs(x).toFixed(2).replace(".", ",");
+
 const CarteLien = ({ l }) => {
   const [voir, setVoir] = useState(false);
   // Une habitude vaut 0 ou 1 : « 10 abdos valait en moyenne pas fait » ne
@@ -3162,23 +3265,249 @@ const CarteLien = ({ l }) => {
         {l.decale
           ? <li>Lien décalé : c'est la valeur de la veille, comparée à celle du lendemain. Le sens est donc moins ambigu — mais un facteur commun reste possible.</li>
           : <li>Même jour : le sens peut être l'inverse ({l.Y.label} pourrait tirer {l.X.label}).</li>}
-        <li>Tient sans le jour le plus extrême (r {l.r2 > 0 ? "+" : ""}{(Math.round(l.r2 * 100) / 100).toString().replace(".", ",")}) et sans la tendance du temps (r {l.r3 > 0 ? "+" : ""}{(Math.round(l.r3 * 100) / 100).toString().replace(".", ",")}).</li>
+        <li>Tient sans le jour le plus extrême (r {rr(l.r2)}) et sans la tendance du temps (r {rr(l.r3)}).</li>
+        {/* L'effet « bonne journée » est la première chose à savoir d'un lien :
+            si le lien s'évapore dès qu'on retire la qualité globale du jour,
+            il ne disait rien de plus que « ce jour-là j'étais lancé ». */}
+        {l.rp != null && (
+          Math.abs(l.rp) >= 0.18 && Math.sign(l.rp) === Math.sign(l.r)
+            ? <li>Tient encore quand on retire la qualité générale de la journée
+                (r {rr(l.rp)}) : ce n'est pas seulement « j'étais lancé ce jour-là ».</li>
+            : <li>En revanche il s'efface quand on retire la qualité générale de la
+                journée (r {rr(l.rp)}) : les deux montent surtout les bons jours,
+                pas forcément l'un à cause de l'autre.</li>
+        )}
       </ul>
 
       <button className="lien-plus" onClick={() => setVoir(v => !v)}>
         <Icon name={voir ? "chevD" : "chevR"} size={12}/>
-        {voir ? "Masquer" : `Voir les ${l.n} jours`} · r = {l.r > 0 ? "+" : ""}{(Math.round(l.r * 100) / 100).toString().replace(".", ",")}
+        {voir ? "Masquer" : `Voir les ${l.n} jours`} · r = {rr(l.r)}
       </button>
       {voir && <NuagePoints xs={l.xs} ys={l.ys} labelX={l.X.label} labelY={l.Y.label}/>}
     </Card>
   );
 };
 
+// ─── CE QUI MANQUE ENCORE ────────────────────────────────────────
+// Une mesure écartée disparaît sans un mot : la page répond « aucun lien »
+// à une question qu'elle n'a jamais pu poser. Nour demande si son sommeil
+// joue sur son humeur ; tant que la montre n'a envoyé que six nuits, il doit
+// lire « sommeil : 6 jours sur 25 », et pas le silence.
+const CeQuiManque = ({ manquent }) => {
+  const l = (manquent || []).filter(m => m.pourquoi === "jours").sort((a, b) => b.n - a.n);
+  if (!l.length) return null;
+  return (
+    <Card style={{marginTop:12}}>
+      <div style={{fontSize:13,fontWeight:700,color:C.text,marginBottom:4}}>Ce qui manque encore</div>
+      <div style={{fontSize:11.5,color:C.text4,lineHeight:1.5,marginBottom:9}}>
+        Ces mesures existent mais n'ont pas encore {LIENS_MIN_JOURS} jours : elles ne
+        sont croisées avec rien. C'est la seule raison pour laquelle une question
+        peut rester sans réponse ici.
+      </div>
+      <div style={{display:"flex",flexWrap:"wrap",gap:6}}>
+        {l.map(m => (
+          <span key={m.id} style={{
+            fontSize:11.5,fontWeight:600,padding:"4px 9px",borderRadius:R.pill,
+            background:C.bg2,border:`1px solid ${C.border}`,color:C.text3,
+          }}>{m.label} · <b style={{color:C.text2}}>{m.n}</b>/{LIENS_MIN_JOURS} j</span>
+        ))}
+      </div>
+    </Card>
+  );
+};
+
+// ─── CROISER DEUX MESURES, À LA MAIN ───────────────────────────────
+// Le moteur au-dessus cherche à l'aveugle, donc il doit être sévère : huit
+// cents croisements, une correction pour tests multiples, un seuil élevé — et
+// au bout, six cartes. C'est la bonne manière de CHERCHER, et c'est aussi la
+// raison pour laquelle il ne répond pas à « est-ce que mon sommeil joue sur
+// mon humeur » : il ne montre un lien que s'il est assez net pour survivre
+// à la pénalité des sept cent quatre-vingt-dix-neuf autres.
+//
+// Ici, Nour choisit les deux mesures. Il n'y a donc qu'UN test, et la pénalité
+// pour tests multiples ne s'applique pas : elle n'existait que parce que la
+// machine en avait fait huit cents. C'est le même calcul, honnête, mais posé
+// sur une question et pas sur un balayage — et c'est exactement la différence
+// entre explorer et vérifier une idée.
+const MONDES_LBL = [
+  ["conduite", "Ce que je fais"],
+  ["ressenti", "Ce que je ressens le soir"],
+  ["corps",    "Ce que mesure la montre"],
+  ["argent",   "Argent"],
+];
+
+function Croisement({ vars, jours, controle }) {
+  const [xid, setXid] = useState("");
+  const [yid, setYid] = useState("");
+  const [decale, setDecale] = useState(false);
+
+  // La paire de départ est la question que Nour a posée lui-même : le sommeil
+  // et l'humeur. Tant qu'elles n'ont pas assez de jours, on se rabat sur une
+  // paire du même genre — jamais sur deux scores, qui est précisément le
+  // croisement dont il a dit qu'il n'apprenait rien.
+  const prem = (...choix) => {
+    for (const c of choix) { const v = typeof c === "function" ? vars.find(c) : vars.find(x => x.id === c); if (v) return v.id; }
+    return undefined;
+  };
+  const a = prem("sommeil", "ck_energy", v => v.monde === "corps", v => v.monde === "ressenti",
+                 v => v.id.startsWith("hab_"), () => true);
+  const b = prem(...["ck_mood", "ck_energy", "sommeil"].map(id => (v) => v.id === id && v.id !== a),
+                 v => v.monde === "ressenti" && v.id !== a,
+                 v => v.monde === "corps" && v.id !== a,
+                 v => v.id.startsWith("hab_") && v.id !== a,
+                 v => v.id !== a);
+
+  const X = vars.find(v => v.id === xid) || vars.find(v => v.id === a);
+  const Y = vars.find(v => v.id === yid) || vars.find(v => v.id === b);
+
+  const res = useMemo(
+    () => (X && Y && X.id !== Y.id)
+      ? croiser(X, Y, jours, (d) => addDays(d, -1), { controle, decale })
+      : null,
+    [X, Y, jours, controle, decale]);
+
+  if (vars.length < 2) return null;
+
+  const liste = (exclu) => MONDES_LBL.map(([m, lab]) => {
+    const l = vars.filter(v => v.monde === m && v.id !== exclu);
+    return l.length
+      ? <optgroup key={m} label={lab}>{l.map(v => <option key={v.id} value={v.id}>{v.label}</option>)}</optgroup>
+      : null;
+  });
+
+  const verdict = !res ? null
+    : !res.assez
+      ? { t: "Pas assez de jours", on: false,
+          d: `Il faut au moins ${CROISE_MIN_JOURS} jours où les deux mesures existent ; il y en a ${res.n}.` }
+    : res.p < 0.01 ? { t: "Net", on: true,  d: "Les deux bougent ensemble, et ce n'est très probablement pas le hasard." }
+    : res.p < 0.05 ? { t: "Visible", on: true, d: "Le lien se voit. Reste à savoir dans quel sens il va." }
+    : res.p < 0.20 ? { t: "Une tendance", on: false, d: "Ça penche, mais pas assez pour s'y fier. Plus de jours trancheront." }
+    : { t: "Rien de visible", on: false, d: "Sur ces jours, ces deux mesures ne bougent pas ensemble. C'est une réponse aussi." };
+
+  // Nour peut choisir ici une paire que le moteur refuse de tester : une
+  // habitude et un score qui la contient. On ne l'en empêche pas — c'est sa
+  // question — mais on dit pourquoi la réponse est garantie d'avance.
+  const arithmetique = !!X && !!Y &&
+    ((X.famille === "score" && Y.id.startsWith("hab_")) ||
+     (Y.famille === "score" && X.id.startsWith("hab_")));
+
+  const fmtDe = (V) => (v) => V.binaire ? `${Math.round(v * 100)} % des jours` : V.fmt(v);
+  const seuilDe = (V, med) => V.binaire ? "était fait" : `dépassait ${V.fmt(med)}`;
+
+  return (
+    <Card style={{marginTop:14}}>
+      <div style={{fontSize:13,fontWeight:700,color:C.text,marginBottom:3}}>Croiser deux mesures</div>
+      <div style={{fontSize:11.5,color:C.text4,lineHeight:1.5,marginBottom:11}}>
+        Pose ta question toi-même. Comme il n'y a qu'un seul croisement à juger,
+        la règle est moins sévère qu'au-dessus — et c'est légitime.
+      </div>
+
+      <div className="croix-choix">
+        <select value={X?.id || ""} onChange={e => setXid(e.target.value)} style={{...fieldStyle, fontSize:13}}>
+          {liste(Y?.id)}
+        </select>
+        <span className="croix-et">et</span>
+        <select value={Y?.id || ""} onChange={e => setYid(e.target.value)} style={{...fieldStyle, fontSize:13}}>
+          {liste(X?.id)}
+        </select>
+      </div>
+
+      <div className="croix-quand">
+        <button className={decale ? "" : "on"} onClick={() => setDecale(false)}>Le même jour</button>
+        <button className={decale ? "on" : ""} onClick={() => setDecale(true)}>
+          La veille → le lendemain
+        </button>
+      </div>
+
+      {arithmetique && (
+        <div style={{marginTop:12,padding:"9px 11px",borderRadius:R.sm,
+                     background:"rgba(255,69,58,.08)",border:`1px solid rgba(255,69,58,.22)`,
+                     fontSize:11.5,lineHeight:1.5,color:C.text2}}>
+          Cette habitude est comptée <b>dans</b> ce score. Le lien est donc
+          arithmétique : la cocher fait monter le score, forcément. C'est pour
+          ça que le moteur au-dessus ne teste jamais cette paire.
+        </div>
+      )}
+
+      {verdict && (
+        <div className="croix-verdict">
+          <b className={verdict.on ? "on" : ""}>{verdict.t}</b>
+          <span>{verdict.d}</span>
+        </div>
+      )}
+
+      {res?.assez && (
+        <>
+          {/* LES DEUX SENS DE LECTURE. C'est la même statistique vue des deux
+              bouts, et la seconde formulation est celle que Nour a employée
+              pour décrire ce qu'il voulait : « toutes les fois où j'avais noté
+              mon humeur au-dessus de 8, j'avais dormi 7-8 h ». Le calcul ne
+              sait pas distinguer les deux sens ; l'afficher dans les deux
+              rend cette ambiguïté visible au lieu de la cacher. */}
+          {res.sens1 && (
+            <div className="croix-sens">
+              <em>{decale ? "la veille → le lendemain" : "dans ce sens"}</em>
+              {decale ? "Le lendemain des jours" : "Les jours"} où <b>{X.label}</b>{" "}
+              {seuilDe(X, res.sens1.med)}, <b>{Y.label}</b> valait{" "}
+              <b style={{color:C.gold}}>{fmtDe(Y)(res.sens1.hautY)}</b>, contre{" "}
+              <b>{fmtDe(Y)(res.sens1.basY)}</b> les autres jours
+              {" "}({res.sens1.hautN} j vs {res.sens1.basN} j).
+              <div className="lien-barres">
+                <div>
+                  <span>{X.label} {X.binaire ? "fait" : `> ${X.fmt(res.sens1.med)}`} · {res.sens1.hautN} j</span>
+                  <b>{fmtDe(Y)(res.sens1.hautY)}</b>
+                  <i style={{width:`${res.sens1.hautY >= res.sens1.basY ? 100 : Math.max(6, Math.round(Math.abs(res.sens1.hautY / (Math.abs(res.sens1.basY) || 1)) * 100))}%`}}/>
+                </div>
+                <div>
+                  <span>{X.label} {X.binaire ? "pas fait" : `≤ ${X.fmt(res.sens1.med)}`} · {res.sens1.basN} j</span>
+                  <b>{fmtDe(Y)(res.sens1.basY)}</b>
+                  <i style={{width:`${res.sens1.basY > res.sens1.hautY ? 100 : Math.max(6, Math.round(Math.abs(res.sens1.basY / (Math.abs(res.sens1.hautY) || 1)) * 100))}%`}}/>
+                </div>
+              </div>
+            </div>
+          )}
+
+          {res.sens2 && !decale && (
+            <div className="croix-sens">
+              <em>et dans l'autre sens</em>
+              Les jours où <b>{Y.label}</b> {seuilDe(Y, res.sens2.med)}, <b>{X.label}</b> valait{" "}
+              <b style={{color:C.gold}}>{fmtDe(X)(res.sens2.hautY)}</b>, contre{" "}
+              <b>{fmtDe(X)(res.sens2.basY)}</b> les autres jours
+              {" "}({res.sens2.hautN} j vs {res.sens2.basN} j).
+            </div>
+          )}
+
+          <ul className="lien-notes">
+            <li>{res.n} jours où les deux mesures existent · r = {rr(res.r)} · p ≈{" "}
+              {res.p < 0.001 ? "< 0,001" : (Math.round(res.p * 1000) / 1000).toString().replace(".", ",")}.</li>
+            {res.rp != null && (
+              Math.abs(res.rp) >= 0.18 && Math.sign(res.rp) === Math.sign(res.r)
+                ? <li>Tient quand on retire la qualité générale de la journée (r {rr(res.rp)}).</li>
+                : <li>S'efface quand on retire la qualité générale de la journée (r {rr(res.rp)}) :
+                      les deux suivent surtout les bons jours.</li>
+            )}
+            <li>Sans la tendance du temps : r {rr(res.rT)}.</li>
+            {!decale && <li>Même jour : le sens peut être l'inverse. Essaie
+              « la veille → le lendemain » pour lever une partie du doute.</li>}
+          </ul>
+
+          {/* Deux mesures qui ne valent que 0 ou 1 donnent un nuage à quatre
+              points dans les quatre coins : un dessin qui a l'air d'une
+              information et n'en est pas une. Les deux barres au-dessus
+              disent déjà tout ce qu'il y a à dire. */}
+          {!(X.binaire && Y.binaire) &&
+            <NuagePoints xs={res.xs} ys={res.ys} labelX={X.label} labelY={Y.label}/>}
+        </>
+      )}
+    </Card>
+  );
+}
+
 // ─── LA SECTION ──────────────────────────────────────────────────────────────
 function LiensSection({ habits, completions, journal, workSess, finance, health, streaks, sportLog, score, activeDayKey }) {
   const [tout, setTout] = useState(false);
 
-  const { liens, testes, nVars, span, suivis } = useMemo(() => {
+  const { liens, testes, nVars, span, suivis, vars, jours: fenetre, controle, manquent } = useMemo(() => {
     const fin = activeDayKey || todayStr();
     // La fenêtre s'adapte au lieu d'être figée à 90 jours. Sur les vraies
     // données, les trois derniers mois contenaient soixante-huit jours sans
@@ -3199,10 +3528,19 @@ function LiensSection({ habits, completions, journal, workSess, finance, health,
     const span = Math.min(LIENS_JOURS_MAX, Math.max(LIENS_JOURS, i + 1));
     const jours = Array.from({ length: span }, (_, k) => addDays(fin, k - (span - 1)));
     const suivis = jours.filter(estSuivi).length;
-    const vars = variablesQuotidiennes({ habits, completions, journal, workSess, finance, health, streaks, sportLog, score, jours });
-    if (vars.length < 2) return { liens: [], testes: 0, nVars: vars.length, span, suivis };
-    const r = trouverLiens(vars, jours, (d) => addDays(d, -1));
-    return { ...r, nVars: vars.length, span, suivis };
+    const { vars, manquent } = variablesQuotidiennes({ habits, completions, journal, workSess, finance, health, streaks, sportLog, score, jours });
+    // La série de contrôle : le score global du jour. Elle n'est pas croisée,
+    // elle est RETIRÉE — c'est elle qui porte l'effet « ce jour-là j'étais
+    // lancé », qui faisait paraître lié tout ce que Nour décide.
+    const controle = {};
+    for (const d of jours) {
+      if (!estSuivi(d)) continue;
+      const v = score(d).pct;
+      if (v != null && isFinite(v)) controle[d] = v;
+    }
+    if (vars.length < 2) return { liens: [], testes: 0, nVars: vars.length, span, suivis, vars, jours, controle, manquent };
+    const r = trouverLiens(vars, jours, (d) => addDays(d, -1), { controle });
+    return { ...r, nVars: vars.length, span, suivis, vars, jours, controle, manquent };
   }, [habits, completions, journal, workSess, finance, health, streaks, sportLog, score, activeDayKey]);
 
   const montres = tout ? liens : liens.slice(0, 6);
@@ -3220,6 +3558,17 @@ function LiensSection({ habits, completions, journal, workSess, finance, health,
           à la correction pour tests multiples, au retrait du jour le plus extrême et à la
           tendance du temps sont affichés.</>}{" "}
           Sers-t'en pour formuler une hypothèse, puis fais l'expérience proposée.
+        </div>
+        {/* Les deux règles ajoutées après la remarque de Nour : « score Health
+            va avec NO D » n'apprenait rien, puisque NO D est DANS le score. */}
+        <div style={{fontSize:11.5,color:C.text4,lineHeight:1.5,marginTop:9,
+                     paddingTop:9,borderTop:`1px solid ${C.border}`}}>
+          Deux liens ne sont jamais montrés, parce qu'ils sont vrais sans rien
+          apprendre : une habitude avec un score (l'habitude est <i>dans</i> le
+          score), et deux choses que tu décides toutes les deux — cocher,
+          travailler, faire du sport — qui ne tiennent plus dès qu'on retire la
+          qualité générale de la journée. Les jours où l'on est lancé, tout monte
+          ensemble : ce n'est pas une découverte, c'est le jour.
         </div>
       </Card>
 
@@ -3249,6 +3598,11 @@ function LiensSection({ habits, completions, journal, workSess, finance, health,
           )}
         </>
       )}
+
+      {vars && vars.length >= 2 &&
+        <Croisement vars={vars} jours={fenetre} controle={controle}/>}
+
+      <CeQuiManque manquent={manquent}/>
     </div>
   );
 }
