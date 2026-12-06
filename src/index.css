@@ -1,6 +1,9 @@
-/* Global reset — real styles live in App.jsx (inline + injected <style>) */
+/* Réinitialisation globale. Tout le système visuel vit dans src/App.jsx
+   (tokens + feuille injectée) : ici on ne pose que ce qui doit être vrai
+   AVANT que React monte, pour éviter le flash blanc au chargement. */
 :root {
-  font-family: 'Inter', system-ui, -apple-system, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif;
+  font-family: -apple-system, BlinkMacSystemFont, "SF Pro Text", "SF Pro Display",
+               "Segoe UI Variable Text", "Segoe UI", system-ui, sans-serif;
   color-scheme: dark;
   -webkit-font-smoothing: antialiased;
   -moz-osx-font-smoothing: grayscale;
@@ -13,16 +16,13 @@
 html, body {
   margin: 0;
   padding: 0;
-  background: #05080d;
-  color: #e8edf5;
+  background: #08080A;
+  color: #F5F5F7;
   min-height: 100vh;
+  -webkit-tap-highlight-color: transparent;
+  overscroll-behavior-y: none;
 }
 
-#root {
-  min-height: 100vh;
-  width: 100%;
-}
+#root { min-height: 100vh; width: 100%; }
 
-button {
-  font-family: inherit;
-}
+button { font-family: inherit; }

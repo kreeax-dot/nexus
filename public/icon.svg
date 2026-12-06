@@ -1,0 +1,65 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" width="512" height="512" role="img" aria-label="Growth">
+  <defs>
+    <!-- La tuile : noir profond, très légèrement chaud. Jamais gris bleuté. -->
+    <linearGradient id="tile" x1="0" y1="0" x2="0.3" y2="1">
+      <stop offset="0%"   stop-color="#1A1813"/>
+      <stop offset="45%"  stop-color="#0C0B09"/>
+      <stop offset="100%" stop-color="#040404"/>
+    </linearGradient>
+
+    <!-- La lueur derrière la pousse. Dans toute l'application la lumière
+         vient d'en haut ; l'icône ne fait pas exception. -->
+    <radialGradient id="halo" cx="50%" cy="36%" r="62%">
+      <stop offset="0%"   stop-color="#FFC94A" stop-opacity="0.40"/>
+      <stop offset="38%"  stop-color="#B9871C" stop-opacity="0.15"/>
+      <stop offset="100%" stop-color="#000000" stop-opacity="0"/>
+    </radialGradient>
+
+    <!-- L'or est un ruban métallique, pas un aplat : bord sombre, cœur vif,
+         reflet pâle. C'est ce dégradé qui lui donne du relief. -->
+    <linearGradient id="gold" x1="0.1" y1="1" x2="0.9" y2="0">
+      <stop offset="0%"   stop-color="#8A6410"/>
+      <stop offset="22%"  stop-color="#D9A32B"/>
+      <stop offset="50%"  stop-color="#FFD35E"/>
+      <stop offset="70%"  stop-color="#FFF2C8"/>
+      <stop offset="88%"  stop-color="#FFC94A"/>
+      <stop offset="100%" stop-color="#9B7417"/>
+    </linearGradient>
+    <linearGradient id="stemG" x1="0" y1="1" x2="0.7" y2="0">
+      <stop offset="0%"   stop-color="#7E5B0E"/>
+      <stop offset="42%"  stop-color="#E3AC32"/>
+      <stop offset="76%"  stop-color="#FFE59A"/>
+      <stop offset="100%" stop-color="#FFC94A"/>
+    </linearGradient>
+
+    <filter id="bloom" x="-40%" y="-40%" width="180%" height="180%">
+      <feGaussianBlur stdDeviation="11" result="b"/>
+      <feColorMatrix in="b" type="matrix"
+        values="0 0 0 0 1   0 0 0 0 0.79   0 0 0 0 0.29   0 0 0 0.50 0"/>
+    </filter>
+  </defs>
+
+  <rect x="0" y="0" width="512" height="512" rx="114" ry="114" fill="url(#tile)"/><rect x="0" y="0" width="512" height="512" rx="114" ry="114" fill="url(#halo)"/>
+  <path d="M114 2 H398 A112 112 0 0 1 510 114" fill="none" stroke="#FFFFFF" stroke-opacity="0.10" stroke-width="3"/><path d="M2 114 A112 112 0 0 1 114 2" fill="none" stroke="#FFFFFF" stroke-opacity="0.10" stroke-width="3"/>
+
+  <!-- La pousse. La feuille droite est plus haute et plus grande : une
+       plante n'est jamais symétrique, et c'est ce déséquilibre qui
+       l'empêche de ressembler à un pictogramme. -->
+  <g transform="translate(256 262) scale(0.92) translate(-260 -288)">
+    <g filter="url(#bloom)" opacity="0.75">
+      <path d="M256 412 C 256 358 251 330 256 288 C 259 258 263 234 265 210" fill="none" stroke="#FFC94A" stroke-width="26" stroke-linecap="round"/>
+      <path d="M250 300 C 208 258 158 216 120 232 C 142 282 196 318 250 300 Z" fill="#FFC94A"/>
+      <path d="M264 256 C 314 202 358 156 400 168 C 392 224 330 268 264 256 Z" fill="#FFC94A"/>
+    </g>
+    <path d="M256 412 C 256 358 251 330 256 288 C 259 258 263 234 265 210"
+          fill="none" stroke="url(#stemG)" stroke-width="23" stroke-linecap="round"/>
+    <path d="M250 300 C 208 258 158 216 120 232 C 142 282 196 318 250 300 Z" fill="url(#gold)"/>
+    <path d="M247 299 C 211 286 170 262 127 235" fill="none" stroke="#6B4E0C" stroke-opacity="0.50" stroke-width="7" stroke-linecap="round"/>
+    <path d="M264 256 C 314 202 358 156 400 168 C 392 224 330 268 264 256 Z" fill="url(#gold)"/>
+    <path d="M267 254 C 309 241 353 210 394 172" fill="none" stroke="#6B4E0C" stroke-opacity="0.50" stroke-width="7" stroke-linecap="round"/>
+    <!-- Reflets : une arête claire sur le dessus de chaque forme -->
+    <path d="M138 236 C 175 227 213 251 242 286" fill="none" stroke="#FFF6D8" stroke-opacity="0.48" stroke-width="5" stroke-linecap="round"/>
+    <path d="M386 176 C 349 180 311 208 277 246" fill="none" stroke="#FFF6D8" stroke-opacity="0.42" stroke-width="5" stroke-linecap="round"/>
+    <path d="M254 400 C 254 354 250 330 254 294" fill="none" stroke="#FFF2CE" stroke-opacity="0.30" stroke-width="5" stroke-linecap="round"/>
+  </g>
+</svg>

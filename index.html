@@ -1,12 +1,29 @@
 <!doctype html>
-<html lang="en">
+<html lang="fr">
   <head>
     <meta charset="UTF-8" />
-    <link rel="icon" type="image/svg+xml" href="/favicon.svg" />
-    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-    <link rel="preconnect" href="https://fonts.googleapis.com" />
-    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
-    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800;900&display=swap" rel="stylesheet" />
+    <!-- viewport-fit=cover : sans ça, iOS renvoie 0 pour env(safe-area-inset-*)
+         et la barre d'onglets se retrouve sous la barre gestuelle. -->
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
+    <meta name="theme-color" content="#08080A" />
+    <meta name="description" content="Suivi d'habitudes, de tâches et de progression." />
+
+    <!-- Ajout à l'écran d'accueil : l'application s'ouvre alors en plein
+         écran, sans la barre de Safari. -->
+    <meta name="mobile-web-app-capable" content="yes" />
+    <meta name="apple-mobile-web-app-capable" content="yes" />
+    <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
+    <meta name="apple-mobile-web-app-title" content="Growth" />
+
+    <link rel="icon" type="image/svg+xml" href="/icon.svg" />
+    <!-- iOS ignore le SVG pour l'écran d'accueil : il lui faut un PNG carré,
+         qu'il arrondit lui-même. -->
+    <link rel="apple-touch-icon" sizes="180x180" href="/apple-touch-icon.png" />
+    <link rel="manifest" href="/site.webmanifest" />
+
+    <!-- Plus aucune police téléchargée : l'interface utilise SF Pro, déjà
+         présente sur iPhone et sur Mac. Une requête bloquante de moins au
+         chargement, et exactement la police de l'interface de référence. -->
     <title>Growth</title>
   </head>
   <body>

@@ -28,7 +28,7 @@ Un seul identifiant fixe, `ndz_nexus`, codé en dur.
 | Langage | **JavaScript**, pas TypeScript — il n'y a donc PAS de `tsc` |
 | Base de données | Firebase Firestore (SDK web v12) |
 | Authentification | aucune |
-| Style | CSS inline dans les composants + `src/App.css` |
+| Style | Jetons `C`/`T`/`R` + feuille injectée dans `src/App.jsx` — voir `DESIGN.md` |
 | Hébergement | Vercel, preset Vite, Node 24 |
 
 Tout le code applicatif tient dans **un seul fichier de ~4 600 lignes** :
@@ -61,6 +61,36 @@ Elles sont antérieures au rapatriement (essentiellement
 `react-hooks/set-state-in-effect`) et ne bloquent pas le build. Ne pas les « corriger » en
 masse sans raison : ce sont des appels `setState` dans des effets qui
 fonctionnent, et y toucher à l'aveugle casserait des écrans.
+
+## Le design : noir et or
+
+**`DESIGN.md` est la référence.** Avant d'ajouter une couleur, une taille de
+texte ou un rayon, on regarde là. Les points qui coûtent le plus cher si on
+les ignore :
+
+- **Un seul accent, l'or** (`C.gold`). `C.green` est un **alias de l'or** :
+  des dizaines d'endroits disent `C.green` pour « bon ». Ne pas les renommer.
+- **Le flou est réservé au châssis fixe** (en-tête, barre d'onglets, feuilles)
+  via `.glass`. Les cartes et les lignes utilisent `.surface`, sans flou.
+  Sur une liste qui défile, `backdrop-filter` fait décrocher un téléphone.
+- **Pas d'Inter, pas de police téléchargée.** L'interface utilise SF Pro par
+  le nom système : déjà présente sur iPhone et sur Mac, zéro requête. Inter a
+  été retirée volontairement (c'est la signature des interfaces générées).
+- **Plancher du texte à 11 px.**
+- **L'onglet actif est blanc, pas or** — l'assistant juste à côté est or.
+- **`.aura`** : la lueur derrière le score suit le pourcentage du jour. C'est
+  déjà la « météo » demandée pour le jardin ; le jardin pourra s'y brancher
+  via `--aura-rgb`.
+
+### Ajouté le 6 décembre 2026 avec le design
+
+- `public/icon.svg`, `apple-touch-icon.png`, `icon-192/512.png`,
+  `site.webmanifest` : l'application s'ajoute à l'écran d'accueil et s'ouvre
+  en plein écran, sans la barre de Safari.
+- `index.html` : `viewport-fit=cover` — **sans ça iOS renvoie 0 pour
+  `env(safe-area-inset-*)`** et la barre d'onglets passe sous la barre
+  gestuelle.
+- `src/App.css` supprimé : c'était le CSS d'exemple de Vite, jamais importé.
 
 ## Déploiement
 
@@ -262,6 +292,18 @@ base sans que plus rien ne les lise.
 - **Bandeau d'état.** Si Firestore refuse la lecture, l'application affiche
   un bandeau rouge « Accès Firestore refusé » avec la marche à suivre, et
   bloque les écritures. Pas de bandeau = tout va bien.
+
+- **Deux SVG identiques sur la même page = le second est invisible.** Les
+  dégradés sont référencés par `url(#id)`. Deux instances du même composant
+  déclarent le même identifiant, le navigateur retient le premier — et si ce
+  premier est dans un bloc `display:none` (la barre latérale sous 980 px), la
+  peinture n'existe pas : l'élément est là, à la bonne taille, et ne se voit
+  pas. C'est arrivé au logo. La parade est dans `Logo` : un identifiant par
+  instance, avec `useId()`.
+
+- **Un style inline bat toujours la feuille.** Le bouton flottant posait
+  `display:"flex"` en inline ; le `display:none` de la règle média ne le
+  cachait pas. Si un élément refuse de disparaître, chercher l'inline.
 
 - **Un seul fichier de 4 100 lignes.** Avant d'éditer `src/App.jsx`, repérer
   la section par `grep -n` plutôt que de lire le fichier entier.

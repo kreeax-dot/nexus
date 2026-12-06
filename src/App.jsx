@@ -1,4 +1,4 @@
-import { useState, useEffect, useRef, useCallback, useMemo } from "react";
+import { Fragment, useId, useState, useEffect, useRef, useCallback, useMemo } from "react";
 import { initializeApp } from "firebase/app";
 import {
   initializeFirestore, persistentLocalCache, persistentMultipleTabManager,
@@ -40,7 +40,7 @@ const DATA_KEYS = [
 // talking to the right project / UID / path.
 if (typeof window !== "undefined" && !window.__growthDiagPrinted) {
   window.__growthDiagPrinted = true;
-  console.log("%c[Growth] Firestore connection", "color:#22d3a0;font-weight:bold",
+  console.log("%c[Growth] Firestore connection", "color:#FFC94A;font-weight:bold",
     { projectId: FIREBASE_CONFIG.projectId, uid: UID, basePath: `users/${UID}/data/{key}` });
 }
 
@@ -132,31 +132,76 @@ function useFS(key, def) {
   return [val, set, rdy, synced, source];
 }
 
-// ─── DESIGN TOKENS (DARK / GOLD / NEON-GREEN) ────────────────────────────────
-// Premium palette — deep near-black base, soft neon green as the hero accent,
-// warm gold as the secondary. Muted reds. Glass-friendly surface tokens.
+// ─── DESIGN TOKENS — NOIR + OR ───────────────────────────────────────────────
+// Un seul accent : l'or. C'est ce qui rend l'interface sobre — la couleur ne
+// sert qu'à dire « fait / en cours / récompense », jamais à décorer. Tout le
+// reste est du blanc à différentes opacités, comme sur iOS.
+//
+// Les clés `green*` existent encore et pointent sur l'or : des dizaines
+// d'endroits dans ce fichier disent `C.green` pour signifier « bon ». Les
+// renommer un par un n'apporterait rien et risquerait d'en oublier un.
 const C = {
-  bg:     "#05070b",          // page: deeper near-black
-  bg2:    "#090d14",          // input surfaces
-  card:   "rgba(20, 26, 36, 0.72)",   // glass card (requires backdrop-filter)
-  cardS:  "#121821",          // solid card fallback (for tiny ui)
-  card2:  "#0d121b",          // nested cards
-  border: "rgba(255,255,255,0.06)",   // hairline
-  border2:"rgba(255,255,255,0.10)",   // emphasized hairline
-  text:   "#eef2f7",
-  text2:  "#a6b0c0",
-  text3:  "#707a8c",
-  text4:  "#474f5f",
-  gold:   "#f5c056",
-  goldD:  "#d4a73e",
-  green:  "#22d3a0",          // softer neon green
-  greenD: "#0f9c75",
-  greenG: "#7cf2c8",          // highlight/glow edge
-  red:    "#e5484d",
-  orange: "#f08a3e",          // priority medium
-  grey:   "#6a7385",          // priority low / neutral
+  // Fonds — noir profond, très légèrement chaud (jamais bleu froid)
+  bg:     "#08080A",
+  bg2:    "#111114",                  // champs de saisie
+  card:   "rgba(30, 30, 34, 0.55)",   // verre (exige backdrop-filter)
+  cardS:  "#17171B",                  // carte opaque, pour les petits éléments
+  card2:  "#121216",                  // cartes imbriquées
+  border: "rgba(255,255,255,0.07)",   // filet
+  border2:"rgba(255,255,255,0.13)",   // filet appuyé
+
+  // Texte — quatre niveaux, comme les labels iOS
+  text:   "#F5F5F7",
+  text2:  "#A1A1A8",
+  text3:  "#6E6E76",
+  text4:  "#48484E",
+
+  // L'or — accent unique
+  gold:   "#FFC94A",
+  goldD:  "#E0A52E",
+  goldL:  "#FFE8A8",
+  green:  "#FFC94A",                  // alias historique de `gold`
+  greenD: "#E0A52E",
+  greenG: "#FFE8A8",
+
+  // Sémantique
+  red:    "#FF453A",                  // iOS systemRed (sombre)
+  orange: "#FF8A3D",                  // priorité moyenne — distinct de l'or
+  grey:   "#6E6E76",
 };
-const FONT = "'Inter', system-ui, -apple-system, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif";
+// Composantes de l'or, pour écrire des rgba() dans les ombres et les lueurs.
+const GOLD_RGB = "255,201,74";
+// Texte posé SUR un fond or : jamais blanc, toujours le noir du fond.
+const ON_GOLD = "#1A1300";
+
+// Échelle typographique — reprise des styles texte iOS. Le suivi (letterSpacing)
+// se resserre quand la taille monte : c'est ce détail qui fait qu'un titre a
+// l'air dessiné et non juste agrandi.
+const T = {
+  large:   {fontSize:32, fontWeight:800, letterSpacing:-0.9, lineHeight:1.1},
+  title:   {fontSize:22, fontWeight:700, letterSpacing:-0.5, lineHeight:1.2},
+  head:    {fontSize:17, fontWeight:600, letterSpacing:-0.3, lineHeight:1.3},
+  body:    {fontSize:15, fontWeight:500, letterSpacing:-0.15,lineHeight:1.45},
+  sub:     {fontSize:13, fontWeight:500, letterSpacing:-0.05,lineHeight:1.4},
+  foot:    {fontSize:12, fontWeight:600, letterSpacing:0,    lineHeight:1.35},
+  caption: {fontSize:11, fontWeight:600, letterSpacing:0.3,  lineHeight:1.3},
+  // Pour les chiffres qui changent (scores, compteurs) : chasse fixe, sinon
+  // la valeur tremble d'un rendu à l'autre.
+  num:     {fontVariantNumeric:"tabular-nums", fontFeatureSettings:'"tnum"'},
+};
+
+// Rayons — alignés sur les formes iOS (continues, généreuses).
+const R = {sm:10, md:14, lg:18, xl:24, pill:999};
+
+// La police de l'interface de référence est SF Pro — celle d'iOS. Sur
+// l'iPhone et sur le Mac elle est déjà installée : on la demande par son nom
+// système et on l'obtient, à l'identique, sans télécharger un seul octet.
+//
+// Inter a été retirée volontairement. C'est une très bonne police, mais elle
+// est devenue la signature des interfaces générées : la voir, c'est déjà
+// deviner comment la page a été faite. Et elle coûtait une requête bloquante
+// vers Google Fonts à chaque ouverture.
+const FONT = '-apple-system, BlinkMacSystemFont, "SF Pro Text", "SF Pro Display", "Segoe UI Variable Text", "Segoe UI", system-ui, sans-serif';
 
 // ─── ICON SYSTEM (thin SVG, consistent stroke) ───────────────────────────────
 const ICONS = {
@@ -418,75 +463,89 @@ const calcSleep = (bedTime, wakeTime) => {
 // Heatmap color: smooth red → neutral → green
 const heatColor = (pct, hasData) => {
   if (!hasData) return C.border;
-  if (pct < 20)  return "#3d1a1f";
-  if (pct < 40)  return "#5a2328";
-  if (pct < 55)  return "#6b3a2e";
-  if (pct < 70)  return "#5f4a2a";
-  if (pct < 85)  return "#2d5a3e";
-  if (pct < 95)  return "#1a7d52";
-  return C.green;
+  if (pct < 20)  return "#48161A";   // journée vraiment mauvaise : on la voit
+  if (pct < 40)  return "#52301A";
+  if (pct < 55)  return "#664814";
+  if (pct < 70)  return "#8E6A1A";
+  if (pct < 85)  return "#BC9226";
+  if (pct < 95)  return "#E2B236";
+  return C.gold;
 };
-const heatTextColor = pct => pct >= 85 ? "#00140a" : C.text2;
+const heatTextColor = pct => pct >= 85 ? ON_GOLD : C.text2;
 
 // ─── UI PRIMITIVES ────────────────────────────────────────────────────────────
 // Card: glass surface with subtle gradient + hairline border.
 // `glow` adds a soft neon green halo for emphasis (hero cards, today score).
 const Card = ({children,style={},glow=false,onClick,className=""}) => (
-  <div onClick={onClick} className={`growth-card ${className}`} style={{
-    background:C.card,
-    border:`1px solid ${C.border}`,
-    borderRadius:18,
-    padding:16,
-    backdropFilter:"blur(14px)",
-    WebkitBackdropFilter:"blur(14px)",
-    boxShadow: glow
-      ? "0 0 0 1px rgba(34,211,160,0.10), 0 18px 48px -24px rgba(34,211,160,0.35), inset 0 1px 0 rgba(255,255,255,0.04)"
-      : "0 10px 30px -18px rgba(0,0,0,0.6), inset 0 1px 0 rgba(255,255,255,0.03)",
-    transition:"border-color .2s, box-shadow .25s, transform .2s",
-    ...style
-  }}>{children}</div>
+  // Le verre lui-même (fond, flou, filet, ombres) vit dans la classe CSS
+  // `.glass`, pas ici : un pseudo-élément est le seul moyen d'avoir une arête
+  // haute éclairée, et un style inline ne peut pas en poser. Ce qui reste en
+  // inline (padding, rayon, surcharges du site d'appel) garde la priorité.
+  <div onClick={onClick} className={`growth-card glass${glow?" glass-gold":""} ${className}`}
+    style={{padding:16, borderRadius:R.lg, ...style}}>{children}</div>
 );
 
 const Btn = ({children,onClick,variant="primary",style={},disabled=false,type="button"}) => {
   const styles = {
-    primary: {background:`linear-gradient(135deg, ${C.gold}, ${C.goldD})`,color:"#0a0a0a",fontWeight:700,boxShadow:"0 8px 24px -10px rgba(245,192,86,0.55), inset 0 1px 0 rgba(255,255,255,0.25)"},
-    green:   {background:`linear-gradient(135deg, ${C.greenG}, ${C.green})`,color:"#002616",fontWeight:700,boxShadow:"0 8px 24px -10px rgba(34,211,160,0.5), inset 0 1px 0 rgba(255,255,255,0.25)"},
-    ghost:   {background:C.cardS,color:C.text2,fontWeight:600,border:`1px solid ${C.border2}`},
+    primary: {background:`linear-gradient(180deg, ${C.gold}, ${C.goldD})`,color:ON_GOLD,fontWeight:700,
+              boxShadow:`0 1px 0 rgba(255,255,255,0.35) inset, 0 8px 20px -10px rgba(${GOLD_RGB},0.50)`},
+    green:   {background:`linear-gradient(180deg, ${C.gold}, ${C.goldD})`,color:ON_GOLD,fontWeight:700,
+              boxShadow:`0 1px 0 rgba(255,255,255,0.35) inset, 0 8px 20px -10px rgba(${GOLD_RGB},0.50)`},
+    ghost:   {background:"rgba(255,255,255,0.07)",color:C.text,fontWeight:600,border:`1px solid ${C.border}`,
+              backdropFilter:"blur(12px)",WebkitBackdropFilter:"blur(12px)"},
     outline: {background:"transparent",color:C.text,fontWeight:600,border:`1px solid ${C.border2}`},
-    danger:  {background:"rgba(229,72,77,.10)",color:C.red,fontWeight:600,border:`1px solid ${C.red}30`},
+    danger:  {background:`${C.red}14`,color:C.red,fontWeight:600,border:`1px solid ${C.red}33`},
   };
-  return <button type={type} onClick={onClick} disabled={disabled} style={{
+  return <button type={type} onClick={onClick} disabled={disabled} className="growth-btn" style={{
     ...styles[variant],
-    border:styles[variant].border||"none",
-    borderRadius:12,padding:"10px 16px",fontSize:13,
+    border:styles[variant].border||"1px solid transparent",
+    borderRadius:R.sm+2,
+    // ~42 px de haut : assez pour le pouce sans alourdir les lignes denses.
+    padding:"11px 17px",fontSize:14,minHeight:42,
     cursor:disabled?"not-allowed":"pointer",fontFamily:FONT,
-    opacity:disabled?0.5:1,
-    transition:"transform .12s cubic-bezier(.2,.8,.2,1), box-shadow .2s, filter .2s",
-    display:"inline-flex",alignItems:"center",justifyContent:"center",gap:6,letterSpacing:-0.1,
+    letterSpacing:-0.2,
+    opacity:disabled?0.42:1,
+    display:"inline-flex",alignItems:"center",justifyContent:"center",gap:7,
     ...style
   }}>{children}</button>;
 };
 
+// Les trois champs partagent exactement le même habillage : un seul objet,
+// sinon ils divergent au premier correctif.
+const fieldStyle = {
+  background:C.bg2,
+  border:`1px solid ${C.border2}`,
+  borderRadius:R.sm,
+  color:C.text,
+  padding:"12px 14px",
+  fontSize:16,              // 16 px minimum : en dessous, iOS zoome à la saisie
+  outline:"none",
+  fontFamily:FONT,
+  width:"100%",
+  letterSpacing:-0.2,
+};
+const fieldLabel = {...T.caption, color:C.text3, textTransform:"uppercase"};
+
 const FInput = ({label,value,onChange,type="text",placeholder="",style={}}) => (
-  <div style={{display:"flex",flexDirection:"column",gap:6}}>
-    {label && <span style={{fontSize:11,color:C.text3,fontWeight:600,letterSpacing:0.4}}>{label}</span>}
+  <div style={{display:"flex",flexDirection:"column",gap:7}}>
+    {label && <span style={fieldLabel}>{label}</span>}
     <input type={type} value={value} onChange={onChange} placeholder={placeholder}
-      style={{background:C.bg2,border:`1px solid ${C.border2}`,borderRadius:10,color:C.text,padding:"10px 14px",fontSize:14,outline:"none",fontFamily:FONT,...style}} />
+      style={{...fieldStyle,...style}} />
   </div>
 );
 
 const FText = ({label,value,onChange,rows=2,placeholder=""}) => (
-  <div style={{display:"flex",flexDirection:"column",gap:6}}>
-    {label && <span style={{fontSize:11,color:C.text3,fontWeight:600,letterSpacing:0.4}}>{label}</span>}
+  <div style={{display:"flex",flexDirection:"column",gap:7}}>
+    {label && <span style={fieldLabel}>{label}</span>}
     <textarea value={value} onChange={onChange} rows={rows} placeholder={placeholder}
-      style={{background:C.bg2,border:`1px solid ${C.border2}`,borderRadius:10,color:C.text,padding:"10px 14px",fontSize:14,outline:"none",fontFamily:FONT,resize:"vertical"}}/>
+      style={{...fieldStyle,resize:"vertical",lineHeight:1.5}}/>
   </div>
 );
 
 const FSelect = ({label,value,onChange,options,style={}}) => (
-  <div style={{display:"flex",flexDirection:"column",gap:6}}>
-    {label && <span style={{fontSize:11,color:C.text3,fontWeight:600,letterSpacing:0.4}}>{label}</span>}
-    <select value={value} onChange={onChange} style={{background:C.bg2,border:`1px solid ${C.border2}`,borderRadius:10,color:C.text,padding:"10px 14px",fontSize:14,outline:"none",fontFamily:FONT,...style}}>
+  <div style={{display:"flex",flexDirection:"column",gap:7}}>
+    {label && <span style={fieldLabel}>{label}</span>}
+    <select value={value} onChange={onChange} style={{...fieldStyle,...style}}>
       {options.map(o => <option key={o.value??o} value={o.value??o}>{o.label??o}</option>)}
     </select>
   </div>
@@ -499,7 +558,7 @@ const PBar = ({value,max=100,color=C.gold,h=5}) => (
 );
 
 const Badge = ({children,color,style={}}) => (
-  <span style={{background:color+"18",color,border:`1px solid ${color}30`,borderRadius:20,padding:"2px 8px",fontSize:10,fontWeight:600,whiteSpace:"nowrap",letterSpacing:0.2,...style}}>{children}</span>
+  <span style={{background:color+"18",color,border:`1px solid ${color}30`,borderRadius:20,padding:"2px 8px",fontSize:11,fontWeight:600,whiteSpace:"nowrap",letterSpacing:0.2,...style}}>{children}</span>
 );
 
 const IconBtn = ({name,onClick,title,color=C.text3,size=16,style={}}) => (
@@ -569,38 +628,64 @@ const navArrow = {
 };
 
 // ─── LOGO ─────────────────────────────────────────────────────────────────────
-const Logo = ({size=32}) => (
-  <svg width={size} height={size} viewBox="0 0 40 40" fill="none">
+// La marque : la même pousse que l'icône de l'application, pour qu'on la
+// retrouve à l'identique sur l'écran d'accueil, dans l'onglet du navigateur
+// et dans l'en-tête.
+//
+// Par défaut, la pousse SEULE, sans sa tuile : à 28 px sur un en-tête noir,
+// une tuile noire ne se voit pas — elle n'a de sens que posée sur un fond
+// inconnu (écran d'accueil, favicon). D'où le drapeau `tile`.
+const Logo = ({size=32, tile=false}) => {
+  // Un identifiant par instance. Sans ça, les deux logos de la page (barre
+  // latérale et en-tête) déclarent le même dégradé ; le navigateur retient le
+  // premier, et comme la barre latérale est masquée sous 980 px, le dégradé
+  // n'existe pas — le logo de l'en-tête se peignait avec du vide. Il était
+  // bien là, de la bonne taille, simplement invisible.
+  const uid = useId().replace(/:/g, "");
+  const gold = `gold-${uid}`, tileG = `tile-${uid}`, halo = `halo-${uid}`;
+  return (
+  <svg width={size} height={size}
+    viewBox={tile ? "0 0 512 512" : "112 134 286 262"}
+    fill="none" aria-hidden="true">
     <defs>
-      <linearGradient id="logo-bg" x1="0" y1="0" x2="1" y2="1">
-        <stop offset="0%" stopColor="#141b26"/>
-        <stop offset="100%" stopColor="#080d14"/>
+      <linearGradient id={gold} x1="0.1" y1="1" x2="0.9" y2="0">
+        <stop offset="0%"   stopColor="#B88518"/>
+        <stop offset="35%"  stopColor="#F0BB3C"/>
+        <stop offset="70%"  stopColor="#FFF2C8"/>
+        <stop offset="100%" stopColor="#D9A42A"/>
       </linearGradient>
-      <linearGradient id="logo-gd" x1="0" y1="1" x2="1" y2="0">
-        <stop offset="0%" stopColor="#d4a73e"/>
-        <stop offset="100%" stopColor="#f5c056"/>
-      </linearGradient>
-      <linearGradient id="logo-gn" x1="0" y1="1" x2="0" y2="0">
-        <stop offset="0%" stopColor="#0d9668"/>
-        <stop offset="100%" stopColor="#10b981"/>
-      </linearGradient>
+      {tile && <>
+        <linearGradient id={tileG} x1="0" y1="0" x2="0.3" y2="1">
+          <stop offset="0%" stopColor="#1A1813"/><stop offset="100%" stopColor="#060605"/>
+        </linearGradient>
+        <radialGradient id={halo} cx="50%" cy="36%" r="62%">
+          <stop offset="0%" stopColor="#FFC94A" stopOpacity="0.30"/>
+          <stop offset="100%" stopColor="#000000" stopOpacity="0"/>
+        </radialGradient>
+      </>}
     </defs>
-    <rect x="0.5" y="0.5" width="39" height="39" rx="10" fill="url(#logo-bg)" stroke="#2a3142"/>
-    <rect x="9"  y="24" width="4" height="7"  rx="1.5" fill="url(#logo-gn)" opacity="0.85"/>
-    <rect x="15" y="20" width="4" height="11" rx="1.5" fill="url(#logo-gn)"/>
-    <rect x="21" y="14" width="4" height="17" rx="1.5" fill="url(#logo-gd)"/>
-    <path d="M10 22 L17 16 L23 13 L30 8" stroke="#f5c056" strokeWidth="1.6" strokeLinecap="round" fill="none" opacity="0.9"/>
-    <path d="M27 8 L31 8 L31 12" stroke="#f5c056" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round" fill="none"/>
+    {tile && <>
+      <rect width="512" height="512" rx="114" fill={`url(#${tileG})`}/>
+      <rect width="512" height="512" rx="114" fill={`url(#${halo})`}/>
+      <rect x="1" y="1" width="510" height="510" rx="113" fill="none" stroke="#FFFFFF" strokeOpacity="0.09"/>
+    </>}
+    <g transform="translate(256 262) scale(0.92) translate(-260 -288)">
+      <path d="M256 412 C 256 358 251 330 256 288 C 259 258 263 234 265 210"
+            fill="none" stroke={`url(#${gold})`} strokeWidth="23" strokeLinecap="round"/>
+      <path d="M250 300 C 208 258 158 216 120 232 C 142 282 196 318 250 300 Z" fill={`url(#${gold})`}/>
+      <path d="M264 256 C 314 202 358 156 400 168 C 392 224 330 268 264 256 Z" fill={`url(#${gold})`}/>
+    </g>
   </svg>
-);
+  );
+};
 
 // ─── TABS ─────────────────────────────────────────────────────────────────────
 const TABS = [
-  {id:"today",   icon:"sun",          l:"Today"},
-  {id:"tasks",   icon:"listCheck",    l:"Tasks"},
+  {id:"today",   icon:"sun",          l:"Jour"},
+  {id:"tasks",   icon:"listCheck",    l:"Tâches"},
   {id:"soir",    icon:"moon",         l:"Soir"},
-  {id:"analyse", icon:"bar",          l:"Analytics"},
-  {id:"me",      icon:"user",         l:"Me"},
+  {id:"analyse", icon:"bar",          l:"Analyse"},
+  {id:"me",      icon:"user",         l:"Moi"},
 ];
 
 // ─── FOCUS TIMER (global, persistent) ────────────────────────────────────────
@@ -713,6 +798,8 @@ function useFocusTimer(setWorkSess) {
 // ═══════════════════════════════════════════════════════════════════════════════
 export default function App() {
   const [tab, setTab] = useState("today");
+  // L'assistant s'ouvre depuis la barre du bas, donc son état vit ici.
+  const [agentOpen, setAgentOpen] = useState(false);
   const [habits,      setHabits,     h_rdy, h_sync, h_source] = useFS("habits", DEFAULT_HABITS);
   const [completions, setComp,       c_rdy]  = useFS("completions", {});
   const [tasks,       setTasks,      t_rdy]  = useFS("tasks",       []);
@@ -889,7 +976,7 @@ export default function App() {
         })}
         <div style={{flex:1}}/>
         <div style={{padding:"14px 12px",fontSize:11,color:C.text4,borderTop:`1px solid ${C.border}`,marginTop:8}}>
-          <div style={{marginBottom:6,fontWeight:600,letterSpacing:0.6,textTransform:"uppercase",fontSize:10,color:C.text3}}>Score du jour</div>
+          <div style={{marginBottom:6,fontWeight:600,letterSpacing:0.6,textTransform:"uppercase",fontSize:11,color:C.text3}}>Score du jour</div>
           <div style={{fontSize:28,fontWeight:800,color:todayScore.nnOk?C.green:C.red,letterSpacing:-0.6,textShadow:todayScore.nnOk?`0 0 24px ${C.green}55`:"none"}}>{todayScore.pct}%</div>
           <div style={{fontSize:11,color:C.text3,marginTop:2,fontWeight:500}}>{todayScore.done}/{todayScore.total} complétés</div>
         </div>
@@ -903,7 +990,7 @@ export default function App() {
           </div>
           <div style={{textAlign:"right"}}>
             <div style={{fontSize:24,fontWeight:800,color:todayScore.nnOk?C.green:C.red,lineHeight:1,letterSpacing:-0.6,textShadow:todayScore.nnOk?`0 0 16px ${C.green}44`:"none"}}>{todayScore.pct}%</div>
-            <div style={{fontSize:10,color:C.text4,marginTop:3,fontWeight:500,letterSpacing:0.3}}>{todayScore.done}/{todayScore.total} aujourd'hui</div>
+            <div style={{fontSize:11,color:C.text4,marginTop:3,fontWeight:500,letterSpacing:0.3}}>{todayScore.done}/{todayScore.total} aujourd'hui</div>
           </div>
         </header>
 
@@ -955,112 +1042,331 @@ export default function App() {
 
         <nav className="growth-bottom" aria-label="Navigation principale">
           <div className="growth-bottom-inner">
-            {TABS.map(t=>{
-              const on = tab===t.id;
-              return (
-                <button key={t.id} onClick={()=>setTab(t.id)} className={`growth-bottom-tab ${on?"on":""}`} aria-current={on?"page":undefined}>
-                  <span className="growth-bottom-tab-icon"><Icon name={t.icon} size={19}/></span>
-                  <span className="growth-bottom-tab-label">{t.l}</span>
+            {TABS.map((t,i)=>(
+              <Fragment key={t.id}>
+                {i===3 && (
+                  <button onClick={()=>setAgentOpen(true)} className="growth-bottom-tab ai"
+                    aria-label="Ouvrir l'assistant">
+                    <span className="growth-bottom-tab-icon"><Icon name="sparkles" size={21}/></span>
+                  </button>
+                )}
+                {/* Pas d'étiquette sous l'icône : à cette taille elle se
+                    coupait (« Tâc… », « Ana… »), ce qui est pire que pas de
+                    texte du tout. Le nom reste lu par les lecteurs d'écran et
+                    s'affiche au survol. */}
+                <button onClick={()=>setTab(t.id)}
+                  className={`growth-bottom-tab ${tab===t.id?"on":""}`}
+                  aria-label={t.l} title={t.l}
+                  aria-current={tab===t.id?"page":undefined}>
+                  <span className="growth-bottom-tab-icon"><Icon name={t.icon} size={22}/></span>
                 </button>
-              );
-            })}
+              </Fragment>
+            ))}
           </div>
         </nav>
       </div>
 
       {/* Global floating AI assistant — available on every page */}
-      <FloatingAgent {...shared}/>
+      <FloatingAgent {...shared} open={agentOpen} setOpen={setAgentOpen}/>
 
       <style>{`
-        *{box-sizing:border-box}
-        html,body{margin:0;background:${C.bg};font-family:${FONT};-webkit-font-smoothing:antialiased;-moz-osx-font-smoothing:grayscale;text-rendering:optimizeLegibility}
-        body{
-          background:
-            radial-gradient(1200px 600px at 100% -10%, rgba(34,211,160,0.06), transparent 60%),
-            radial-gradient(900px 500px at -10% 110%, rgba(245,192,86,0.05), transparent 55%),
-            ${C.bg};
-          background-attachment:fixed;
+        /* ══════════════════════════════════════════════════════════════════
+           GROWTH — SYSTÈME VISUEL : NOIR + OR
+           ------------------------------------------------------------------
+           Trois règles, et tout le reste en découle :
+
+           1. UN SEUL ACCENT. L'or dit « fait, acquis, récompense ». Le reste
+              est du blanc à différentes opacités. C'est ce qui rend sobre.
+
+           2. LE FLOU COÛTE CHER. backdrop-filter force le navigateur à
+              refiltrer le fond à chaque image. Sur une liste de vingt lignes
+              qui défile, un téléphone décroche. Donc : flou UNIQUEMENT sur
+              les éléments fixes et peu nombreux (en-tête, barre d'onglets,
+              feuilles, calques modaux) — classe .glass. Les cartes et les
+              lignes de liste utilisent .surface : un dégradé opaque + un
+              filet. Sur fond noir l'œil ne fait pas la différence, et ça
+              défile à 60 images par seconde.
+
+           3. ON N'ANIME QUE transform ET opacity. Ce sont les deux seules
+              propriétés que le compositeur traite sans refaire la mise en
+              page. Une seule courbe, celle d'iOS, pour que tout le mouvement
+              de l'application ait l'air de venir de la même main.
+           ══════════════════════════════════════════════════════════════════ */
+
+        :root{
+          --gold:${C.gold};
+          --gold-rgb:${GOLD_RGB};
+          --spring:cubic-bezier(.32,.72,0,1);   /* la courbe iOS */
+          --quick:cubic-bezier(.4,0,.2,1);
         }
-        input,select,textarea,button{font-family:${FONT}}
-        ::selection{background:${C.green}33;color:${C.text}}
+
+        *{box-sizing:border-box}
+        html,body{
+          margin:0;background:${C.bg};font-family:${FONT};
+          -webkit-font-smoothing:antialiased;-moz-osx-font-smoothing:grayscale;
+          text-rendering:optimizeLegibility;
+          /* Chasse fixe sur les chiffres : sans ça un score qui passe de 9 à
+             10 fait sauter toute la ligne. */
+          font-variant-numeric:tabular-nums;
+          /* Pas de flash gris au toucher, et pas d'attente de 300 ms. */
+          -webkit-tap-highlight-color:transparent;
+          touch-action:manipulation;
+          overscroll-behavior-y:none;
+        }
+        body{background:${C.bg};background-attachment:fixed}
+        input,select,textarea,button{font-family:${FONT};font-variant-numeric:tabular-nums}
+        ::selection{background:rgba(${GOLD_RGB},.26);color:${C.text}}
         ::-webkit-scrollbar{width:6px;height:6px}
         ::-webkit-scrollbar-thumb{background:${C.border2};border-radius:99px}
         ::-webkit-scrollbar-thumb:hover{background:${C.text4}}
-        input[type=range]{-webkit-appearance:none;width:100%;height:4px;border-radius:99px;outline:none;background:${C.border2}}
-        input[type=range]::-webkit-slider-thumb{-webkit-appearance:none;width:18px;height:18px;border-radius:50%;cursor:pointer;background:${C.green};box-shadow:0 0 0 4px ${C.green}22}
-        input[type=date],input[type=time]{color-scheme:dark}
-        input:focus,select:focus,textarea:focus{border-color:${C.green}!important;box-shadow:0 0 0 3px ${C.green}1a}
-        button{transition:transform .12s cubic-bezier(.2,.8,.2,1), filter .2s, box-shadow .2s}
-        button:hover:not(:disabled){filter:brightness(1.06)}
-        button:active:not(:disabled){transform:translateY(0.5px) scale(0.99)}
+        ::-webkit-scrollbar-track{background:transparent}
 
+        /* Anneau de focus visible au clavier seulement — jamais à la souris. */
+        :focus{outline:none}
+        :focus-visible{outline:2px solid rgba(${GOLD_RGB},.75);outline-offset:2px;border-radius:6px}
+
+        input[type=range]{-webkit-appearance:none;width:100%;height:4px;border-radius:99px;outline:none;background:${C.border2}}
+        input[type=range]::-webkit-slider-thumb{-webkit-appearance:none;width:22px;height:22px;border-radius:50%;cursor:pointer;background:${C.gold};box-shadow:0 2px 8px rgba(0,0,0,.5), 0 0 0 1px rgba(255,255,255,.25) inset}
+        input[type=date],input[type=time]{color-scheme:dark}
+        input:focus,select:focus,textarea:focus{
+          border-color:rgba(${GOLD_RGB},.55)!important;
+          box-shadow:0 0 0 3px rgba(${GOLD_RGB},.13);
+        }
+        input::placeholder,textarea::placeholder{color:${C.text4}}
+
+        /* ── Les deux matières ────────────────────────────────────────────── */
+
+        /* .surface — la matière de tous les jours. Aucun flou : un dégradé
+           très léger de haut en bas (la lumière vient d'en haut), un filet
+           clair, une ombre portée courte. */
+        .surface{
+          background:
+            linear-gradient(180deg, rgba(255,255,255,0.055), rgba(255,255,255,0.018) 46%, rgba(255,255,255,0.008)),
+            ${C.cardS};
+          border:1px solid ${C.border};
+          box-shadow:
+            0 1px 0 rgba(255,255,255,.055) inset,
+            0 10px 24px -18px rgba(0,0,0,.9);
+        }
+
+        /* .glass — le vrai verre, réservé au châssis fixe. La saturation
+           poussée est ce qui distingue le verre d'un simple voile gris. */
+        .glass{
+          background:rgba(22,22,26,0.62);
+          backdrop-filter:blur(24px) saturate(180%);
+          -webkit-backdrop-filter:blur(24px) saturate(180%);
+          border:1px solid ${C.border2};
+          box-shadow:
+            0 1px 0 rgba(255,255,255,.08) inset,
+            0 -1px 0 rgba(0,0,0,.5) inset,
+            0 20px 48px -24px rgba(0,0,0,.9);
+        }
+
+        /* Teinte or : pour la carte du jour, une réussite, un élément actif. */
+        .glass-gold, .surface-gold{
+          border-color:rgba(${GOLD_RGB},.26);
+          box-shadow:
+            0 1px 0 rgba(255,255,255,.07) inset,
+            0 0 0 1px rgba(${GOLD_RGB},.07),
+            0 18px 46px -26px rgba(${GOLD_RGB},.42);
+        }
+
+        /* Les cartes partagent la matière bon marché. */
+        .growth-card{ }
+        .growth-card.glass{
+          background:
+            linear-gradient(180deg, rgba(255,255,255,0.055), rgba(255,255,255,0.018) 46%, rgba(255,255,255,0.008)),
+            ${C.cardS};
+          backdrop-filter:none;-webkit-backdrop-filter:none;
+          border:1px solid ${C.border};
+          box-shadow:
+            0 1px 0 rgba(255,255,255,.055) inset,
+            0 10px 24px -18px rgba(0,0,0,.9);
+        }
+        .growth-card.lift{transition:transform .22s var(--spring), border-color .2s}
+        .growth-card.lift:hover{transform:translateY(-2px);border-color:${C.border2}}
+
+        /* ── L'AURORE ──────────────────────────────────────────────────────
+           La signature de l'application. Une lueur qui monte du haut de
+           l'écran et dont la hauteur et l'intensité suivent le score du jour.
+           Journée pleine : elle monte haut et vire au blanc chaud. Journée
+           creuse : elle reste basse et sourde. C'est la météo, et elle ne
+           coûte qu'un dégradé — aucun calcul, aucune image.
+           Les variables sont posées en style inline par le composant. */
+        .aura{
+          position:absolute; left:50%; top:0; transform:translateX(-50%);
+          width:160%; height:var(--aura-h,260px);
+          pointer-events:none; z-index:0;
+          background:
+            radial-gradient(60% 100% at 50% 0%,
+              rgba(255,255,255,var(--aura-white,0)) 0%,
+              rgba(var(--aura-rgb,${GOLD_RGB}),var(--aura-a,.22)) 38%,
+              rgba(var(--aura-rgb,${GOLD_RGB}),0) 72%);
+          filter:blur(var(--aura-blur,18px));
+          opacity:var(--aura-o,1);
+          transition:height .9s var(--spring), opacity .9s var(--spring);
+        }
+
+        /* ── Boutons ──────────────────────────────────────────────────────── */
+        button{-webkit-tap-highlight-color:transparent}
+        .growth-btn{
+          transition:transform .13s var(--quick), filter .18s, box-shadow .22s;
+        }
+        .growth-btn:hover:not(:disabled){filter:brightness(1.07)}
+        /* L'enfoncement : léger, rapide, et il revient en ressort. */
+        .growth-btn:active:not(:disabled){transform:scale(.965)}
+
+        /* ── Lignes de liste en gélule (cf. l'app de référence) ───────────── */
+        .pill-row{
+          display:flex;align-items:center;gap:13px;
+          padding:11px 13px;border-radius:${R.pill}px;
+          background:linear-gradient(180deg, rgba(255,255,255,.055), rgba(255,255,255,.012)), ${C.cardS};
+          border:1px solid ${C.border};
+          box-shadow:0 1px 0 rgba(255,255,255,.05) inset, 0 8px 20px -16px rgba(0,0,0,.9);
+          transition:transform .16s var(--quick), box-shadow .3s var(--spring), border-color .25s;
+          cursor:pointer;
+        }
+        .pill-row:active{transform:scale(.985)}
+        /* Faite : la gélule s'éclaire de l'intérieur, par la gauche. */
+        .pill-row.done{
+          border-color:rgba(${GOLD_RGB},.30);
+          background:
+            radial-gradient(130% 150% at 0% 50%, rgba(${GOLD_RGB},.20), rgba(${GOLD_RGB},.04) 55%, transparent 78%),
+            linear-gradient(180deg, rgba(255,255,255,.05), rgba(255,255,255,.01)),
+            ${C.cardS};
+          box-shadow:0 1px 0 rgba(255,255,255,.06) inset, 0 10px 28px -18px rgba(${GOLD_RGB},.5);
+        }
+        .pill-icon{
+          width:42px;height:42px;border-radius:50%;flex-shrink:0;
+          display:flex;align-items:center;justify-content:center;
+          background:rgba(255,255,255,.055);
+          border:1px solid rgba(255,255,255,.07);
+          color:${C.text2};
+        }
+        .pill-row.done .pill-icon{color:${C.gold};border-color:rgba(${GOLD_RGB},.28);background:rgba(${GOLD_RGB},.10)}
+        /* La coche : un cercle vide qui se remplit. Le trait se dessine. */
+        .pill-check{
+          width:28px;height:28px;border-radius:50%;flex-shrink:0;
+          border:1.8px solid ${C.border2};background:transparent;
+          display:flex;align-items:center;justify-content:center;
+          color:transparent;
+          transition:background .25s var(--spring), border-color .25s, color .2s, transform .2s var(--spring);
+        }
+        .pill-row.done .pill-check{
+          background:${C.gold};border-color:${C.gold};color:${"#1A1300"};
+          box-shadow:0 0 16px -2px rgba(${GOLD_RGB},.6);
+        }
+        .pill-row:active .pill-check{transform:scale(.88)}
+
+        /* ── Segmenté, façon iOS : la pastille glisse, elle n'apparaît pas ── */
+        .seg{
+          position:relative;display:flex;padding:3px;border-radius:${R.pill}px;
+          background:rgba(255,255,255,.055);border:1px solid ${C.border};
+        }
+        .seg-thumb{
+          position:absolute;top:3px;bottom:3px;border-radius:${R.pill}px;
+          background:${C.gold};
+          box-shadow:0 2px 10px -2px rgba(${GOLD_RGB},.55);
+          transition:left .34s var(--spring), width .34s var(--spring);
+          z-index:0;
+        }
+        .seg-item{
+          position:relative;z-index:1;flex:1;border:none;background:none;cursor:pointer;
+          padding:8px 10px;font-size:13px;font-weight:600;letter-spacing:-.2px;
+          color:${C.text3};transition:color .25s;font-family:${FONT};
+        }
+        .seg-item.on{color:${"#1A1300"}}
+
+        /* ── Châssis ──────────────────────────────────────────────────────── */
         .growth-app{min-height:100vh;background:transparent;color:${C.text};font-family:${FONT};display:flex;letter-spacing:-0.1px}
         .growth-side{
-          display:none;width:220px;flex-direction:column;padding:18px 12px;
+          display:none;width:224px;flex-direction:column;padding:18px 12px;
           border-right:1px solid ${C.border};
           position:sticky;top:0;height:100vh;
-          background:linear-gradient(180deg, rgba(34,211,160,0.02), transparent 40%);
-          backdrop-filter:blur(14px);
+          background:rgba(16,16,19,0.5);
+          backdrop-filter:blur(20px) saturate(170%);
+          -webkit-backdrop-filter:blur(20px) saturate(170%);
         }
         .growth-side-tab{
           display:flex;align-items:center;gap:12px;
           padding:11px 14px;margin-bottom:4px;
-          border:none;background:none;cursor:pointer;border-radius:12px;
+          border:none;background:none;cursor:pointer;border-radius:${R.sm+2}px;
           text-align:left;font-family:${FONT};
-          transition:background .2s, color .2s;
+          transition:background .2s, color .2s, transform .15s var(--quick);
         }
         .growth-side-tab:hover{background:${C.border}!important}
+        .growth-side-tab:active{transform:scale(.98)}
         .growth-column{flex:1;display:flex;flex-direction:column;min-width:0;max-width:100%}
         .growth-header{
           padding:14px 18px 12px;
           display:flex;align-items:center;justify-content:space-between;
           position:sticky;top:0;z-index:100;
-          background:rgba(5,7,11,0.72);
-          backdrop-filter:saturate(180%) blur(14px);
-          -webkit-backdrop-filter:saturate(180%) blur(14px);
+          background:rgba(8,8,10,0.66);
+          backdrop-filter:saturate(180%) blur(22px);
+          -webkit-backdrop-filter:saturate(180%) blur(22px);
           border-bottom:1px solid ${C.border};
         }
-        .growth-main{flex:1;padding:20px 16px 96px;overflow-y:auto;max-width:920px;width:100%;margin:0 auto}
-        @media (min-width:520px){.growth-main{padding:24px 22px 96px}}
+        .growth-main{flex:1;padding:20px 16px 104px;overflow-y:auto;max-width:920px;width:100%;margin:0 auto;-webkit-overflow-scrolling:touch}
+        @media (min-width:520px){.growth-main{padding:24px 22px 104px}}
 
-        /* Floating bottom nav — glassy, pill-shaped, safe-area aware */
+        /* ── Barre d'onglets : des boutons ronds posés sur le noir ────────── */
         .growth-bottom{
           position:fixed;left:0;right:0;bottom:0;z-index:100;
           padding:10px 12px calc(10px + env(safe-area-inset-bottom,0px));
           pointer-events:none;
+          /* Un voile noir sous la barre : le contenu s'y éteint au lieu de
+             passer derrière les boutons. */
+          background:linear-gradient(180deg, transparent, rgba(8,8,10,.82) 55%, ${C.bg});
         }
         .growth-bottom-inner{
           pointer-events:auto;
-          display:flex;justify-content:space-around;align-items:center;gap:4px;
-          max-width:520px;margin:0 auto;
-          background:rgba(12,15,22,0.72);
-          border:1px solid ${C.border2};
-          border-radius:22px;padding:7px 8px;
-          backdrop-filter:saturate(180%) blur(20px);
-          -webkit-backdrop-filter:saturate(180%) blur(20px);
-          box-shadow:0 18px 40px -12px rgba(0,0,0,0.6), 0 0 0 1px rgba(255,255,255,0.02), inset 0 1px 0 rgba(255,255,255,0.04);
+          display:flex;justify-content:center;align-items:center;gap:8px;
+          max-width:460px;margin:0 auto;
         }
         .growth-bottom-tab{
-          flex:1;display:flex;flex-direction:column;align-items:center;gap:3px;
-          padding:8px 6px 6px;background:none;border:none;cursor:pointer;
-          color:${C.text3};font-family:${FONT};
-          border-radius:16px;position:relative;
-          transition:color .2s, background .2s, transform .12s;
+          flex:0 0 auto;
+          display:flex;flex-direction:column;align-items:center;justify-content:center;gap:2px;
+          width:58px;height:58px;border-radius:50%;
+          background:rgba(24,24,28,0.74);
+          border:1px solid ${C.border};
+          backdrop-filter:blur(20px) saturate(170%);
+          -webkit-backdrop-filter:blur(20px) saturate(170%);
+          box-shadow:0 10px 26px -14px rgba(0,0,0,.95), 0 1px 0 rgba(255,255,255,.05) inset;
+          cursor:pointer;color:${C.text3};font-family:${FONT};
+          transition:transform .18s var(--spring), color .22s, background .25s, box-shadow .3s;
         }
-        .growth-bottom-tab-icon{
-          display:inline-flex;align-items:center;justify-content:center;
-          width:34px;height:26px;border-radius:10px;
-          transition:background .2s, box-shadow .25s;
+        .growth-bottom-tab-icon{display:inline-flex;align-items:center;justify-content:center}
+
+        /* L'onglet actif s'éclaircit ; il ne passe PAS à l'or. L'or est la
+           couleur de l'assistant, juste à côté : deux pastilles dorées
+           voisines deviennent impossibles à distinguer. */
+        .growth-bottom-tab.on{
+          color:${C.bg};
+          background:linear-gradient(180deg, #FFFFFF, #D8D8DC);
+          border-color:rgba(255,255,255,.6);
+          box-shadow:0 8px 22px -12px rgba(255,255,255,.5), 0 10px 26px -14px rgba(0,0,0,.9);
         }
-        .growth-bottom-tab-label{
-          font-size:10px;font-weight:600;letter-spacing:0.2px;
+        .growth-bottom-tab:active{transform:scale(.9)}
+        /* L'assistant : le seul bouton or quand aucun onglet ne l'est, un peu
+           plus grand que les autres, et il n'affiche pas d'étiquette. */
+        .growth-bottom-tab.ai{
+          width:60px;height:60px;
+          color:${"#1A1300"};
+          background:linear-gradient(180deg, ${C.goldL}, ${C.gold} 55%, ${C.goldD});
+          border-color:rgba(${GOLD_RGB},.5);
+          box-shadow:0 0 30px -4px rgba(${GOLD_RGB},.6), 0 10px 26px -14px rgba(0,0,0,.9), 0 1px 0 rgba(255,255,255,.45) inset;
         }
-        .growth-bottom-tab.on{color:${C.green}}
-        .growth-bottom-tab.on .growth-bottom-tab-icon{
-          background:${C.green}1a;
-          box-shadow:0 0 0 1px ${C.green}30, 0 6px 16px -6px ${C.green}66;
+        /* Six pastilles, plus les marges, doivent tenir dans la largeur d'un
+           iPhone : 6×52 + 5×5 + 2×12 = 361 px. On ne peut pas en ajouter une
+           septième sans revoir la barre. */
+        .growth-bottom-inner{gap:5px}
+        .growth-bottom-tab{width:52px;height:52px}
+        .growth-bottom-tab.ai{width:58px;height:58px}
+        @media (max-width:360px){
+          .growth-bottom-tab{width:47px;height:47px}
+          .growth-bottom-tab.ai{width:52px;height:52px}
+          .growth-bottom-inner{gap:3px}
         }
-        .growth-bottom-tab:active{transform:scale(.94)}
 
         @media (min-width: 980px) {
           .growth-side{display:flex}
@@ -1069,10 +1375,7 @@ export default function App() {
           .growth-main{padding:28px 32px}
         }
 
-        /* Cards: hover lift on interactive surfaces (opt-in via .lift) */
-        .growth-card.lift:hover{transform:translateY(-1px);border-color:${C.border2}}
-
-        /* Sleep — always two equal columns for Réveil / Coucher, no overflow */
+        /* Sommeil — deux colonnes égales, jamais de débordement */
         .sleep-times{display:grid;gap:10px;grid-template-columns:1fr 1fr;min-width:0}
         .sleep-times .sleep-cell{min-width:0}
         .sleep-times input[type="time"]{max-width:100%}
@@ -1080,61 +1383,75 @@ export default function App() {
           .sleep-reset-label{display:none}
         }
 
-        /* Heatmap — date on top, percentage below. Scale down on narrow screens
-           so the percentage is ALWAYS readable, never hidden. */
+        /* Carte de chaleur — la date au-dessus, le pourcentage dessous. */
         @media (max-width: 420px){
           .hm-cell .hm-day{font-size:11px}
-          .hm-cell .hm-pct{font-size:9px;margin-top:0}
+          .hm-cell .hm-pct{font-size:11px;margin-top:0}
         }
         @media (max-width: 340px){
-          .hm-cell .hm-day{font-size:10px}
-          .hm-cell .hm-pct{font-size:8px}
+          .hm-cell .hm-day{font-size:11px}
+          .hm-cell .hm-pct{font-size:11px}
         }
 
-        /* Animations */
+        /* ── Mouvement ────────────────────────────────────────────────────── */
         @keyframes b{0%,100%{transform:translateY(0)}50%{transform:translateY(-4px)}}
-        @keyframes fadeIn{from{opacity:0;transform:translateY(4px)}to{opacity:1;transform:none}}
+        @keyframes fadeIn{from{opacity:0;transform:translateY(6px)}to{opacity:1;transform:none}}
         @keyframes pulse{0%,100%{opacity:1}50%{opacity:.35}}
-        @keyframes pulseRing{0%{box-shadow:0 0 0 0 rgba(229,72,77,.55)}70%{box-shadow:0 0 0 12px rgba(229,72,77,0)}100%{box-shadow:0 0 0 0 rgba(229,72,77,0)}}
+        @keyframes pulseRing{0%{box-shadow:0 0 0 0 rgba(255,69,58,.55)}70%{box-shadow:0 0 0 12px rgba(255,69,58,0)}100%{box-shadow:0 0 0 0 rgba(255,69,58,0)}}
         @keyframes agentSlideUp{from{opacity:0;transform:translateY(24px) scale(.98)}to{opacity:1;transform:translateY(0) scale(1)}}
         @keyframes popIn{from{opacity:0;transform:translateY(-4px) scale(.97)}to{opacity:1;transform:translateY(0) scale(1)}}
-        @keyframes sheetUp{from{opacity:0;transform:translateY(24px)}to{opacity:1;transform:translateY(0)}}
-        @keyframes glow{0%,100%{box-shadow:0 0 0 0 ${C.green}00}50%{box-shadow:0 0 24px 2px ${C.green}33}}
+        @keyframes sheetUp{from{opacity:0;transform:translateY(28px)}to{opacity:1;transform:translateY(0)}}
+        @keyframes glow{0%,100%{box-shadow:0 0 0 0 rgba(${GOLD_RGB},0)}50%{box-shadow:0 0 24px 2px rgba(${GOLD_RGB},.22)}}
 
-        /* Floating AI assistant */
+        /* L'entrée d'un écran : les blocs arrivent l'un après l'autre, très
+           vite. C'est ce décalage qui donne l'impression de fluidité — pas la
+           durée, qui reste courte. */
+        .stagger > *{animation:fadeIn .38s var(--spring) both}
+        .stagger > *:nth-child(1){animation-delay:.00s}
+        .stagger > *:nth-child(2){animation-delay:.04s}
+        .stagger > *:nth-child(3){animation-delay:.08s}
+        .stagger > *:nth-child(4){animation-delay:.12s}
+        .stagger > *:nth-child(5){animation-delay:.16s}
+        .stagger > *:nth-child(6){animation-delay:.20s}
+        .stagger > *:nth-child(n+7){animation-delay:.24s}
+
+        /* Assistant IA flottant */
         .growth-fab{
           position:fixed; right:24px; bottom:24px; z-index:60;
           width:56px; height:56px; border-radius:50%;
-          background:linear-gradient(135deg, ${C.gold} 0%, ${C.goldD} 100%);
-          color:${C.bg}; border:none; cursor:pointer;
-          box-shadow:0 14px 36px -10px rgba(245,192,86,.5), 0 0 0 4px rgba(245,192,86,0.08);
+          background:linear-gradient(180deg, ${C.goldL}, ${C.gold} 50%, ${C.goldD});
+          color:${"#1A1300"}; border:none; cursor:pointer;
+          box-shadow:0 0 30px -4px rgba(${GOLD_RGB},.55), 0 14px 36px -12px rgba(0,0,0,.9), 0 1px 0 rgba(255,255,255,.45) inset;
           display:flex; align-items:center; justify-content:center;
-          transition:transform .22s cubic-bezier(.2,.8,.2,1), box-shadow .22s;
+          transition:transform .22s var(--spring), box-shadow .22s;
         }
-        .growth-fab:hover{ transform:translateY(-2px) scale(1.04); box-shadow:0 18px 44px -10px rgba(245,192,86,.6), 0 0 0 5px rgba(245,192,86,0.10); }
-        .growth-fab:active{ transform:translateY(0) scale(.97); }
+        .growth-fab:hover{ transform:translateY(-2px) scale(1.05); box-shadow:0 0 38px -2px rgba(${GOLD_RGB},.65), 0 18px 44px -12px rgba(0,0,0,.9), 0 1px 0 rgba(255,255,255,.45) inset; }
+        .growth-fab:active{ transform:translateY(0) scale(.94); }
         .growth-agent-panel{
           position:fixed; right:24px; bottom:24px; z-index:60;
           width:min(420px, calc(100vw - 32px));
           height:min(640px, calc(100vh - 48px));
-          background:${C.card}; border:1px solid ${C.border2};
-          border-radius:22px; overflow:hidden;
-          box-shadow:0 32px 80px rgba(0,0,0,.72), 0 10px 24px rgba(0,0,0,.4), 0 0 0 1px rgba(245,192,86,.04);
+          background:rgba(20,20,24,0.72); border:1px solid ${C.border2};
+          border-radius:26px; overflow:hidden;
+          box-shadow:0 32px 80px rgba(0,0,0,.8), 0 0 0 1px rgba(${GOLD_RGB},.05);
           display:flex; flex-direction:column;
-          backdrop-filter:blur(22px); -webkit-backdrop-filter:blur(22px);
+          backdrop-filter:blur(28px) saturate(180%); -webkit-backdrop-filter:blur(28px) saturate(180%);
         }
+        /* Sous 980 px la barre du bas porte l'assistant : le bouton flottant
+           n'a plus de raison d'être, et il recouvrait des cibles de clic. */
+        .growth-fab{display:flex}
+        @media (max-width: 979px){ .growth-fab{ display:none } }
         @media (max-width: 900px){
-          .growth-fab{ right:16px; bottom:calc(84px + env(safe-area-inset-bottom,0px)); width:52px; height:52px; }
           .growth-agent-panel{
-            right:10px; left:10px; bottom:calc(84px + env(safe-area-inset-bottom,0px));
+            right:10px; left:10px; bottom:calc(92px + env(safe-area-inset-bottom,0px));
             width:auto; height:min(76vh, 620px);
-            border-radius:20px;
+            border-radius:24px;
           }
         }
 
-        /* Respect reduced motion */
+        /* Mouvement réduit : on coupe tout, sans rien casser. */
         @media (prefers-reduced-motion: reduce){
-          *,*::before,*::after{animation-duration:.001ms!important;transition-duration:.001ms!important}
+          *,*::before,*::after{animation-duration:.001ms!important;animation-iteration-count:1!important;transition-duration:.001ms!important}
         }
       `}</style>
     </div>
@@ -1347,7 +1664,7 @@ function TodayTab({habits,completions,toggle,activeDayKey,setActiveDayKey,score,
         }}>
           <Icon name="sparkles" size={14}/>
           <div style={{flex:1,lineHeight:1.4}}>
-            <div style={{fontWeight:700,letterSpacing:0.2,textTransform:"uppercase",fontSize:10}}>Mode aperçu</div>
+            <div style={{fontWeight:700,letterSpacing:0.2,textTransform:"uppercase",fontSize:11}}>Mode aperçu</div>
             <div style={{color:C.text2,fontWeight:500,fontSize:11,marginTop:2}}>
               Coche/décoche pour simuler — aucune donnée n'est sauvegardée.
             </div>
@@ -1387,7 +1704,7 @@ function TodayTab({habits,completions,toggle,activeDayKey,setActiveDayKey,score,
         <div className="sleep-times">
           {/* Réveil — LEFT (this morning's wake) */}
           <div className="sleep-cell">
-            <div style={{fontSize:10,color:C.text4,fontWeight:600,marginBottom:6,display:"flex",alignItems:"center",gap:4,letterSpacing:0.3,textTransform:"uppercase"}}>
+            <div style={{fontSize:11,color:C.text4,fontWeight:600,marginBottom:6,display:"flex",alignItems:"center",gap:4,letterSpacing:0.3,textTransform:"uppercase"}}>
               <Icon name="sunrise" size={11} color={C.gold}/> Réveil
             </div>
             <input type="time" value={dayBody.wakeTime||""} onChange={e=>handleSetWake(e.target.value)}
@@ -1395,7 +1712,7 @@ function TodayTab({habits,completions,toggle,activeDayKey,setActiveDayKey,score,
           </div>
           {/* Coucher — RIGHT (tonight's bedtime → feeds tomorrow's sleep) */}
           <div className="sleep-cell">
-            <div style={{fontSize:10,color:C.text4,fontWeight:600,marginBottom:6,display:"flex",alignItems:"center",gap:4,letterSpacing:0.3,textTransform:"uppercase"}}>
+            <div style={{fontSize:11,color:C.text4,fontWeight:600,marginBottom:6,display:"flex",alignItems:"center",gap:4,letterSpacing:0.3,textTransform:"uppercase"}}>
               <Icon name="bed" size={11} color={C.green}/> Coucher
             </div>
             <input type="time" value={dayBody.bedTime||""} onChange={e=>handleSetBed(e.target.value)}
@@ -1412,19 +1729,19 @@ function TodayTab({habits,completions,toggle,activeDayKey,setActiveDayKey,score,
           transition:"all .25s",minWidth:0,
         }}>
           <div style={{minWidth:0}}>
-            <div style={{fontSize:10,color:C.text4,fontWeight:600,letterSpacing:0.3,textTransform:"uppercase"}}>Durée</div>
+            <div style={{fontSize:11,color:C.text4,fontWeight:600,letterSpacing:0.3,textTransform:"uppercase"}}>Durée</div>
             <div style={{fontSize:22,fontWeight:800,color:computedSleep?C.green:C.text4,letterSpacing:-0.7,lineHeight:1.1,marginTop:2,textShadow:computedSleep?`0 0 16px ${C.green}44`:"none"}}>
               {computedSleep ? `${computedSleep}h` : "—"}
             </div>
             {!computedSleep && !nightBedTime && (
-              <div style={{fontSize:10,color:C.text4,fontWeight:500,marginTop:3}}>
+              <div style={{fontSize:11,color:C.text4,fontWeight:500,marginTop:3}}>
                 Pas de coucher enregistré hier
               </div>
             )}
           </div>
           {computedSleep != null && (
             <div style={{
-              fontSize:10,fontWeight:700,letterSpacing:0.4,textTransform:"uppercase",flexShrink:0,
+              fontSize:11,fontWeight:700,letterSpacing:0.4,textTransform:"uppercase",flexShrink:0,
               color: computedSleep >= 7.5 ? C.green : computedSleep >= 6 ? C.gold : C.red,
               padding:"3px 8px",borderRadius:999,
               background: (computedSleep >= 7.5 ? C.green : computedSleep >= 6 ? C.gold : C.red) + "18",
@@ -1441,29 +1758,61 @@ function TodayTab({habits,completions,toggle,activeDayKey,setActiveDayKey,score,
       {/* Score stats — hero metric cards. In preview mode these reflect liveSc
           (simulated), not the persisted score. A small "Aperçu" tag identifies
           the simulated values so the user is never confused. */}
-      <div style={{display:"grid",gridTemplateColumns:"1fr 1fr",gap:10}}>
-        <Card glow={liveSc.nnOk} style={{padding:16,textAlign:"center",position:"relative",overflow:"hidden",border:preview?`1px dashed ${C.gold}55`:undefined}}>
-          <div style={{position:"absolute",inset:0,background:liveSc.nnOk?`radial-gradient(circle at 50% 120%, ${C.green}1c, transparent 60%)`:`radial-gradient(circle at 50% 120%, ${C.red}22, transparent 60%)`,pointerEvents:"none"}}/>
-          <div style={{position:"relative"}}>
-            {preview && <div style={{fontSize:9,color:C.gold,fontWeight:700,letterSpacing:0.6,marginBottom:4,textTransform:"uppercase"}}>Aperçu</div>}
-            <div style={{fontSize:34,fontWeight:800,color:liveSc.nnOk?C.green:C.red,lineHeight:1,letterSpacing:-1.2,textShadow:liveSc.nnOk?`0 0 22px ${C.green}55`:"none"}}>{liveSc.pct}<span style={{fontSize:20,fontWeight:700,opacity:.6}}>%</span></div>
-            <div style={{fontSize:10,color:C.text3,fontWeight:700,letterSpacing:0.8,marginTop:8,textTransform:"uppercase"}}>Score · {liveSc.done}/{liveSc.total}</div>
-          </div>
-        </Card>
-        <Card style={{padding:16,textAlign:"center",border:`1px ${preview?"dashed":"solid"} ${preview?C.gold+"55":(liveSc.nnOk?C.border:C.red+"40")}`,position:"relative",overflow:"hidden"}}>
-          {!liveSc.nnOk && <div style={{position:"absolute",inset:0,background:`radial-gradient(circle at 50% 120%, ${C.red}22, transparent 60%)`,pointerEvents:"none"}}/>}
-          <div style={{position:"relative"}}>
-            {preview && <div style={{fontSize:9,color:C.gold,fontWeight:700,letterSpacing:0.6,marginBottom:4,textTransform:"uppercase"}}>Aperçu</div>}
-            <div style={{fontSize:34,fontWeight:800,color:liveSc.nnOk?C.gold:C.red,lineHeight:1,letterSpacing:-1.2}}>{liveSc.nnDone}<span style={{opacity:.35,fontWeight:700}}>/{liveSc.nnTotal}</span></div>
-            <div style={{fontSize:10,color:C.text3,fontWeight:700,letterSpacing:0.8,marginTop:8,textTransform:"uppercase"}}>Non-négociables</div>
-          </div>
-        </Card>
-      </div>
+      {/* LE SCORE DU JOUR — l'élément central de l'application.
+          Derrière lui, « l'aurore » : une lueur dont la hauteur et l'intensité
+          suivent le score. Journée pleine, elle monte haut et vire au blanc
+          chaud ; journée creuse, elle reste basse et l'écran redevient noir.
+          C'est la météo du jour, lisible sans lire un chiffre — et elle ne
+          coûte qu'un dégradé, aucun calcul ni aucune image. */}
+      {(() => {
+        const p = Math.max(0, Math.min(1, liveSc.pct / 100));
+        // Le blanc n'apparaît qu'au-dessus de 55 % : en dessous, une journée
+        // moyenne aurait l'air d'une réussite.
+        const white = Math.max(0, (p - 0.55) / 0.45) * 0.30;
+        return (
+          <Card glow={liveSc.nnOk && liveSc.pct >= 60}
+            style={{padding:"30px 16px 22px",textAlign:"center",position:"relative",overflow:"hidden",
+                    border: preview ? `1px dashed ${C.gold}55` : undefined}}>
+            <div className="aura" style={{
+              "--aura-h": `${Math.round(90 + p * 170)}px`,
+              "--aura-a": (0.10 + p * 0.34).toFixed(3),
+              "--aura-white": white.toFixed(3),
+              "--aura-rgb": liveSc.nnOk ? GOLD_RGB : "255,120,80",
+            }}/>
+            <div style={{position:"relative"}}>
+              {preview && <div style={{...T.caption,color:C.gold,marginBottom:6,textTransform:"uppercase"}}>Aperçu</div>}
+              <div style={{
+                fontSize:68,fontWeight:800,lineHeight:.95,letterSpacing:-3.4,
+                color: liveSc.nnOk ? C.text : C.red,
+                ...T.num,
+              }}>
+                {liveSc.pct}<span style={{fontSize:34,fontWeight:700,letterSpacing:-1,opacity:.45}}>%</span>
+              </div>
+              <div style={{...T.caption,color:C.text3,marginTop:12,textTransform:"uppercase"}}>
+                {liveSc.done}/{liveSc.total} aujourd'hui
+              </div>
+              {/* Les non-négociables : la seule chose qui puisse invalider une
+                  journée, donc on la montre juste sous le score. */}
+              <div style={{
+                marginTop:14,display:"inline-flex",alignItems:"center",gap:7,
+                padding:"7px 13px",borderRadius:R.pill,
+                background: liveSc.nnOk ? `rgba(${GOLD_RGB},.12)` : `${C.red}16`,
+                border:`1px solid ${liveSc.nnOk ? `rgba(${GOLD_RGB},.28)` : C.red+"38"}`,
+              }}>
+                <Icon name={liveSc.nnOk?"checkCircle":"alert"} size={13} color={liveSc.nnOk?C.gold:C.red}/>
+                <span style={{...T.foot,color:liveSc.nnOk?C.gold:C.red}}>
+                  Non-négociables {liveSc.nnDone}/{liveSc.nnTotal}
+                </span>
+              </div>
+            </div>
+          </Card>
+        );
+      })()}
 
       {workMin > 0 && (
         <Card style={{padding:12,textAlign:"center"}}>
           <div style={{fontSize:18,fontWeight:700,color:C.gold,letterSpacing:-0.4}}>{fmtMin(workMin)}</div>
-          <div style={{fontSize:10,color:C.text4,fontWeight:500,marginTop:2}}>Focus aujourd'hui</div>
+          <div style={{fontSize:11,color:C.text4,fontWeight:500,marginTop:2}}>Focus aujourd'hui</div>
         </Card>
       )}
 
@@ -1496,7 +1845,7 @@ function TodayTab({habits,completions,toggle,activeDayKey,setActiveDayKey,score,
                     flexShrink:0,display:"flex",alignItems:"center",justifyContent:"center",
                     boxShadow: t.done?`0 0 0 3px ${C.green}22`:"none",transition:"all .2s"
                   }}>
-                    {t.done && <Icon name="check" size={11} color="#002616" stroke={3}/>}
+                    {t.done && <Icon name="check" size={11} color={ON_GOLD} stroke={3}/>}
                   </div>
                   <span style={{flex:1,fontSize:13,fontWeight:500,textDecoration:t.done?"line-through":"none",color:t.done?C.text3:C.text,minWidth:0,overflow:"hidden",textOverflow:"ellipsis"}}>{t.title}</span>
                   {/* Importance dot + tiny label — same visual language as the Tasks page */}
@@ -1506,7 +1855,7 @@ function TodayTab({habits,completions,toggle,activeDayKey,setActiveDayKey,score,
                       boxShadow:`0 0 0 3px ${p.color}22`,
                     }}/>
                   )}
-                  {t.project && <span style={{fontSize:10,color:C.text3,fontWeight:600,display:"inline-flex",alignItems:"center",gap:4,flexShrink:0}}><span style={{width:4,height:4,borderRadius:"50%",background:C.gold}}/>{t.project}</span>}
+                  {t.project && <span style={{fontSize:11,color:C.text3,fontWeight:600,display:"inline-flex",alignItems:"center",gap:4,flexShrink:0}}><span style={{width:4,height:4,borderRadius:"50%",background:C.gold}}/>{t.project}</span>}
                 </button>
               );
             })}
@@ -1552,25 +1901,16 @@ function TodayTab({habits,completions,toggle,activeDayKey,setActiveDayKey,score,
                     <button
                       key={h.id}
                       onClick={()=> preview ? togglePreviewHabit(h.id) : toggle(h.id, viewDay)}
+                      className={`pill-row${checked?" done":""}`}
                       style={{
-                        display:"flex",alignItems:"center",gap:12,padding:"12px 13px",
-                        background: checked?c.color+"14":C.card2,
-                        border:`1px ${preview?"dashed":"solid"} ${checked?c.color+"40":C.border}`,
-                        borderRadius:12,cursor:"pointer",color:C.text,
-                        transition:"background .2s, border-color .2s, transform .12s",
-                        textAlign:"left",fontFamily:FONT,
-                        boxShadow: checked ? `0 0 0 3px ${c.color}10` : "none",
+                        width:"100%",color:C.text,fontFamily:FONT,textAlign:"left",
+                        borderStyle: preview ? "dashed" : "solid",
                       }}>
-                      <div style={{
-                        width:20,height:20,borderRadius:6,
-                        border:`1.5px solid ${checked?c.color:C.border2}`,
-                        background:checked?c.color:"transparent",
-                        flexShrink:0,display:"flex",alignItems:"center",justifyContent:"center",
-                        transition:"all .2s",
-                      }}>
-                        {checked && <Icon name="check" size={12} color="#001a10" stroke={3}/>}
-                      </div>
-                      <span style={{flex:1,fontSize:14,fontWeight:500,textDecoration:checked?"line-through":"none",color:checked?C.text3:C.text}}>{h.label}</span>
+                      {/* Pas de texte barré quand c'est fait : sur une liste
+                          entière ça devient illisible. C'est la gélule qui
+                          s'allume, et la coche qui se remplit. */}
+                      <span style={{flex:1,minWidth:0,...T.body,
+                        overflow:"hidden",textOverflow:"ellipsis",whiteSpace:"nowrap"}}>{h.label}</span>
                       {h.freq==="quota" && (() => {
                         // Où en est la semaine, et cette séance-ci est-elle celle
                         // qu'on ne peut plus reporter ? Le savoir d'un coup d'œil
@@ -1582,7 +1922,7 @@ function TodayTab({habits,completions,toggle,activeDayKey,setActiveDayKey,score,
                         return (
                           <span title={must ? "Dernier jour possible pour tenir la semaine" : `${n} sur ${t} cette semaine`}
                             style={{
-                              fontSize:10,fontWeight:800,letterSpacing:0.4,flexShrink:0,
+                              fontSize:11,fontWeight:800,letterSpacing:0.4,flexShrink:0,
                               color: must ? C.orange : (n>=t ? c.color : C.text3),
                               background: must ? C.orange+"18" : "transparent",
                               border:`1px solid ${must ? C.orange+"50" : C.border2}`,
@@ -1593,6 +1933,7 @@ function TodayTab({habits,completions,toggle,activeDayKey,setActiveDayKey,score,
                         );
                       })()}
                       {h.nn && <Badge color={C.red}>NN</Badge>}
+                      <span className="pill-check"><Icon name="check" size={15} stroke={3.2}/></span>
                     </button>
                   );
                 })}
@@ -1605,7 +1946,7 @@ function TodayTab({habits,completions,toggle,activeDayKey,setActiveDayKey,score,
       {/* (Evening routine inline section removed — popup only.) */}
 
       {isActive && (
-        <button onClick={()=>setCloseModal(true)} style={{background:`linear-gradient(135deg, ${C.gold}, ${C.goldD})`,color:"#0a0a0a",border:"none",borderRadius:14,padding:"15px",fontSize:14,fontWeight:700,cursor:"pointer",width:"100%",marginTop:4,fontFamily:FONT,boxShadow:"0 8px 24px -10px rgba(245,192,86,0.35)",display:"inline-flex",alignItems:"center",justifyContent:"center",gap:8,letterSpacing:-0.2}}>
+        <button onClick={()=>setCloseModal(true)} className="growth-btn" style={{background:`linear-gradient(180deg, ${C.goldL}, ${C.gold} 55%, ${C.goldD})`,color:ON_GOLD,border:"none",borderRadius:R.md,padding:"16px",fontSize:15,fontWeight:700,cursor:"pointer",width:"100%",marginTop:4,fontFamily:FONT,boxShadow:`0 1px 0 rgba(255,255,255,.4) inset, 0 10px 28px -12px rgba(${GOLD_RGB},.5)`,display:"inline-flex",alignItems:"center",justifyContent:"center",gap:8,letterSpacing:-0.2}}>
           <Icon name="moon" size={15}/> Clôturer ma journée
         </button>
       )}
@@ -1665,7 +2006,7 @@ function TodayTab({habits,completions,toggle,activeDayKey,setActiveDayKey,score,
                 style={{
                   width:"100%",padding:"14px",borderRadius:12,fontFamily:FONT,
                   background: done ? accent+"22" : `linear-gradient(135deg, ${accent}, ${accent}dd)`,
-                  color: done ? accent : "#0a0a0a",
+                  color: done ? accent : ON_GOLD,
                   border: done ? `1px solid ${accent}50` : "none",
                   fontSize:14,fontWeight:700,letterSpacing:-0.2,cursor:"pointer",
                   display:"inline-flex",alignItems:"center",justifyContent:"center",gap:8,
@@ -1849,7 +2190,7 @@ function TasksTab({tasks,setTasks,projects,setProjects}) {
             {heard}{taskDict.partial ? (heard ? " " : "") + taskDict.partial : ""}
             {!heard && !taskDict.partial && "Dis ce que tu as à faire…"}
           </div>
-          <div style={{fontSize:10,color:C.text4,marginTop:8}}>
+          <div style={{fontSize:11,color:C.text4,marginTop:8}}>
             « Terminer » crée la tâche. « Demain », « important », un jour de la semaine : c'est rangé tout seul.
           </div>
         </Card>
@@ -1892,7 +2233,7 @@ function TasksTab({tasks,setTasks,projects,setProjects}) {
             <div role="listbox" style={{
               position:"absolute",top:"calc(100% + 6px)",left:0,zIndex:41,minWidth:240,
               background:"rgba(14,18,26,0.92)",border:`1px solid ${C.border2}`,borderRadius:16,padding:6,
-              boxShadow:"0 20px 50px -14px rgba(0,0,0,0.75), 0 0 0 1px rgba(34,211,160,0.04)",
+              boxShadow:"0 20px 50px -14px rgba(0,0,0,0.75), 0 0 0 1px rgba(255,201,74,0.05)",
               backdropFilter:"blur(16px)",WebkitBackdropFilter:"blur(16px)",
               animation:"popIn .18s cubic-bezier(.2,.8,.2,1)",
               fontFamily:FONT,
@@ -1963,7 +2304,7 @@ function TasksTab({tasks,setTasks,projects,setProjects}) {
                   <button
                     type="button"
                     onClick={()=>setD(p=>({...p,scheduledFor:""}))}
-                    style={{background:"transparent",border:`1px solid ${C.border2}`,borderRadius:999,color:C.text3,fontSize:10,fontWeight:600,padding:"3px 9px",cursor:"pointer",fontFamily:FONT,display:"inline-flex",alignItems:"center",gap:4,transition:"all .15s"}}
+                    style={{background:"transparent",border:`1px solid ${C.border2}`,borderRadius:999,color:C.text3,fontSize:11,fontWeight:600,padding:"3px 9px",cursor:"pointer",fontFamily:FONT,display:"inline-flex",alignItems:"center",gap:4,transition:"all .15s"}}
                     onMouseEnter={e=>{e.currentTarget.style.borderColor=C.red+"50";e.currentTarget.style.color=C.red;}}
                     onMouseLeave={e=>{e.currentTarget.style.borderColor=C.border2;e.currentTarget.style.color=C.text3;}}>
                     <Icon name="x" size={10}/> Retirer la date
@@ -2029,28 +2370,25 @@ const TaskCard = ({task,setTasks,onEdit,onAssignToday}) => {
       paddingLeft: task.done ? 12 : 10,
     }}>
       <div style={{display:"flex",alignItems:"flex-start",gap:10}}>
-        <button onClick={()=>setTasks(ts=>ts.map(t=>t.id===task.id?{...t,done:!t.done}:t))} style={{
-          width:20,height:20,borderRadius:6,
-          border:`1.5px solid ${task.done?C.green:C.border2}`,
-          background:task.done?C.green:"transparent",cursor:"pointer",flexShrink:0,marginTop:2,
-          display:"flex",alignItems:"center",justifyContent:"center",padding:0,transition:"all .15s"
+        <button onClick={()=>setTasks(ts=>ts.map(t=>t.id===task.id?{...t,done:!t.done}:t))}
+          aria-label={task.done?"Marquer comme à faire":"Marquer comme faite"} style={{
+          width:24,height:24,borderRadius:"50%",
+          border:`1.8px solid ${task.done?C.gold:C.border2}`,
+          background:task.done?C.gold:"transparent",cursor:"pointer",flexShrink:0,marginTop:1,
+          display:"flex",alignItems:"center",justifyContent:"center",padding:0,
+          boxShadow: task.done ? `0 0 14px -2px rgba(${GOLD_RGB},.55)` : "none",
+          transition:"background .25s var(--spring), border-color .25s, box-shadow .25s"
         }}>
-          {task.done && <Icon name="check" size={11} color="#001a10" stroke={3}/>}
+          {task.done && <Icon name="check" size={13} color={ON_GOLD} stroke={3.2}/>}
         </button>
         <div style={{flex:1,minWidth:0}}>
           <div style={{display:"flex",alignItems:"center",gap:6}}>
             {task.draft && !task.done && (
               <span title="Dictée à relire" style={{
-                fontSize:9,fontWeight:800,letterSpacing:0.6,color:C.gold,
+                fontSize:11,fontWeight:800,letterSpacing:0.6,color:C.gold,
                 background:`${C.gold}1a`,border:`1px solid ${C.gold}40`,
                 borderRadius:5,padding:"1px 5px",flexShrink:0,
               }}>BROUILLON</span>
-            )}
-            {!task.done && prio !== "low" && (
-              <span title={`Importance ${p.label.toLowerCase()}`} aria-label={`Importance ${p.label.toLowerCase()}`} style={{
-                width:6,height:6,borderRadius:"50%",background:prioColor,flexShrink:0,
-                boxShadow:`0 0 0 3px ${prioColor}22`,
-              }}/>
             )}
             <div style={{fontWeight:500,fontSize:14,textDecoration:task.done?"line-through":"none",color:task.done?C.text3:C.text,minWidth:0,flex:1,overflow:"hidden",textOverflow:"ellipsis"}}>{task.title}</div>
           </div>
@@ -2063,7 +2401,7 @@ const TaskCard = ({task,setTasks,onEdit,onAssignToday}) => {
                 color: prioColor,
                 background: prio === "low" ? "transparent" : prioColor + "14",
                 border: `1px solid ${prio === "low" ? C.border2 : prioColor + "38"}`,
-                fontSize:10,fontWeight:700,letterSpacing:0.3,textTransform:"uppercase",
+                fontSize:11,fontWeight:700,letterSpacing:0.3,textTransform:"uppercase",
               }}>
                 <span style={{width:5,height:5,borderRadius:"50%",background:prioColor,display:"inline-block"}}/>
                 {p.label}
@@ -2277,7 +2615,7 @@ function AnalyseTab({habits, completions, body, workSess, score, habitRateRange,
       {/* Header + month nav + compare toggle */}
       <div style={{display:"flex",justifyContent:"space-between",alignItems:"flex-start",gap:10,flexWrap:"wrap"}}>
         <div>
-          <div style={{fontWeight:700,fontSize:22,letterSpacing:-0.5}}>Analytics</div>
+          <div style={{...T.title}}>Analyse</div>
           <div style={{fontSize:12,color:C.text3,marginTop:4,textTransform:"capitalize"}}>
             {monthName} · {periodLabel} · {periodDays.length}j
           </div>
@@ -2344,9 +2682,9 @@ function AnalyseTab({habits, completions, body, workSess, score, habitRateRange,
           </div>
           <div style={{textAlign:"right"}}>
             <div style={{fontSize:22,fontWeight:800,color:C.gold,letterSpacing:-0.5}}>{stats.perfectDays}</div>
-            <div style={{fontSize:10,color:C.text4,fontWeight:500}}>jours parfaits</div>
+            <div style={{fontSize:11,color:C.text4,fontWeight:500}}>jours parfaits</div>
             <div style={{fontSize:22,fontWeight:800,color:C.green,marginTop:8,letterSpacing:-0.5}}>{stats.best?.pct||0}%</div>
-            <div style={{fontSize:10,color:C.text4,fontWeight:500}}>meilleur jour</div>
+            <div style={{fontSize:11,color:C.text4,fontWeight:500}}>meilleur jour</div>
           </div>
         </div>
         <Sparkline data={stats.scores.map(s=>s.pct)} color={stats.avg>=70?C.green:C.gold} h={60}/>
@@ -2370,7 +2708,7 @@ function AnalyseTab({habits, completions, body, workSess, score, habitRateRange,
           {/* Per-category deltas */}
           {catAvg.length>0 && (
             <>
-              <div style={{fontSize:10,color:C.text4,fontWeight:600,letterSpacing:0.6,marginBottom:8}}>PAR CATÉGORIE</div>
+              <div style={{fontSize:11,color:C.text4,fontWeight:600,letterSpacing:0.6,marginBottom:8}}>PAR CATÉGORIE</div>
               {catAvg.map(c => {
                 const prev = prevCatAvg[c.cat] || 0;
                 const d = c.avg - prev;
@@ -2398,7 +2736,7 @@ function AnalyseTab({habits, completions, body, workSess, score, habitRateRange,
             return (
               <div style={{marginTop:16,display:"grid",gridTemplateColumns:"1fr 1fr",gap:10}}>
                 <div>
-                  <div style={{fontSize:10,fontWeight:700,color:C.green,letterSpacing:0.6,marginBottom:8,display:"inline-flex",alignItems:"center",gap:4}}>
+                  <div style={{fontSize:11,fontWeight:700,color:C.green,letterSpacing:0.6,marginBottom:8,display:"inline-flex",alignItems:"center",gap:4}}>
                     <Icon name="trendUp" size={11}/> EN PROGRÈS · {improved.length}
                   </div>
                   {improved.length === 0 ? (
@@ -2411,7 +2749,7 @@ function AnalyseTab({habits, completions, body, workSess, score, habitRateRange,
                   ))}
                 </div>
                 <div>
-                  <div style={{fontSize:10,fontWeight:700,color:C.red,letterSpacing:0.6,marginBottom:8,display:"inline-flex",alignItems:"center",gap:4}}>
+                  <div style={{fontSize:11,fontWeight:700,color:C.red,letterSpacing:0.6,marginBottom:8,display:"inline-flex",alignItems:"center",gap:4}}>
                     <Icon name="trendDown" size={11}/> EN BAISSE · {declined.length}
                   </div>
                   {declined.length === 0 ? (
@@ -2436,16 +2774,16 @@ function AnalyseTab({habits, completions, body, workSess, score, habitRateRange,
       <Card>
         <div style={{display:"flex",justifyContent:"space-between",alignItems:"center",marginBottom:12,flexWrap:"wrap",gap:8}}>
           <div style={{fontSize:11,fontWeight:600,color:C.text3,letterSpacing:0.6,display:"inline-flex",alignItems:"center",gap:6}}>
-            <Icon name="calendar" size={12}/> HEATMAP · <span style={{textTransform:"capitalize",color:C.text2,fontWeight:700}}>{monthName}</span>
+            <Icon name="calendar" size={12}/> RÉGULARITÉ · <span style={{textTransform:"capitalize",color:C.text2,fontWeight:700}}>{monthName}</span>
           </div>
           {/* Reset-before-date: any day strictly before this is treated as "no data" everywhere. */}
-          <div style={{display:"inline-flex",alignItems:"center",gap:6,fontSize:10,color:C.text4,fontWeight:500}}>
+          <div style={{display:"inline-flex",alignItems:"center",gap:6,fontSize:11,color:C.text4,fontWeight:500}}>
             <span title="Ignorer les jours avant cette date">Reset avant</span>
             <input
               type="date"
               value={profile?.dataStartDate||""}
               onChange={e=>setProfile(p=>({...p, dataStartDate:e.target.value||""}))}
-              style={{background:C.bg2,border:`1px solid ${C.border2}`,borderRadius:8,color:C.text2,padding:"4px 7px",fontSize:10,outline:"none",fontFamily:FONT,colorScheme:"dark"}}/>
+              style={{background:C.bg2,border:`1px solid ${C.border2}`,borderRadius:8,color:C.text2,padding:"4px 7px",fontSize:11,outline:"none",fontFamily:FONT,colorScheme:"dark"}}/>
             {profile?.dataStartDate && (
               <button onClick={()=>setProfile(p=>({...p, dataStartDate:""}))}
                 title="Annuler le reset"
@@ -2456,7 +2794,7 @@ function AnalyseTab({habits, completions, body, workSess, score, habitRateRange,
           </div>
         </div>
         <div style={{display:"grid",gridTemplateColumns:"repeat(7, 1fr)",gap:4,marginBottom:8}}>
-          {DAY_NAMES.map((d,i)=><div key={i} style={{fontSize:9,color:C.text4,textAlign:"center",fontWeight:600,padding:"3px 0"}}>{d}</div>)}
+          {DAY_NAMES.map((d,i)=><div key={i} style={{fontSize:11,color:C.text4,textAlign:"center",fontWeight:600,padding:"3px 0"}}>{d}</div>)}
           {Array.from({length:firstDow}).map((_,i)=><div key={"e"+i}/>)}
           {fullMonthDays.map(dk=>{
             const s = score(dk);
@@ -2482,14 +2820,14 @@ function AnalyseTab({habits, completions, body, workSess, score, habitRateRange,
                 {showInner && (
                   <>
                     <span className="hm-day" style={{fontSize:12,fontWeight:700,letterSpacing:-0.2}}>{dayNum}</span>
-                    <span className="hm-pct" style={{fontSize:10,fontWeight:700,opacity:0.92,marginTop:1,letterSpacing:-0.1,fontVariantNumeric:"tabular-nums"}}>{s.pct}%</span>
+                    <span className="hm-pct" style={{fontSize:11,fontWeight:700,opacity:0.92,marginTop:1,letterSpacing:-0.1,fontVariantNumeric:"tabular-nums"}}>{s.pct}%</span>
                   </>
                 )}
               </div>
             );
           })}
         </div>
-        <div style={{display:"flex",gap:6,marginTop:14,alignItems:"center",fontSize:10,color:C.text4,flexWrap:"wrap"}}>
+        <div style={{display:"flex",gap:6,marginTop:14,alignItems:"center",fontSize:11,color:C.text4,flexWrap:"wrap"}}>
           <span style={{fontWeight:600}}>Faible</span>
           {[0, 25, 45, 65, 80, 95].map(v => <div key={v} style={{width:14,height:14,borderRadius:3,background:heatColor(v, v>0)}}/>)}
           <span style={{fontWeight:600}}>Élevé</span>
@@ -2513,7 +2851,7 @@ function AnalyseTab({habits, completions, body, workSess, score, habitRateRange,
             <Card key={m.l} style={{padding:14,textAlign:"center"}} title={m.tip}>
               <Icon name={m.icon} size={14} color={m.c} style={{marginBottom:6}}/>
               <div style={{fontSize:22,fontWeight:800,color:m.v==="—"?C.text4:m.c,letterSpacing:-0.5}}>{m.v}</div>
-              <div style={{fontSize:10,fontWeight:600,color:C.text4,marginTop:2}}>{m.l}</div>
+              <div style={{fontSize:11,fontWeight:600,color:C.text4,marginTop:2}}>{m.l}</div>
             </Card>
           ));
         })()}
@@ -2573,7 +2911,7 @@ function AnalyseTab({habits, completions, body, workSess, score, habitRateRange,
               </div>
               <PBar value={hasStats?h.rate:0} color={rateColor} h={4}/>
               {hasStats && (
-                <div style={{fontSize:10,color:C.text4,marginTop:3,fontWeight:500}}>
+                <div style={{fontSize:11,color:C.text4,marginTop:3,fontWeight:500}}>
                   {isLifetime ? "Cumul historique · " : ""}
                   {h.done}/{h.total} jour{h.total>1?"s":""} actif{h.total>1?"s":""}
                   {h.firstSeen && ` · 1ʳᵉ complétion ${fmtShort(h.firstSeen)}`}
@@ -2590,7 +2928,7 @@ function AnalyseTab({habits, completions, body, workSess, score, habitRateRange,
           <div style={{fontSize:11,fontWeight:600,color:C.red,letterSpacing:0.6,marginBottom:4,display:"inline-flex",alignItems:"center",gap:6,textTransform:"uppercase"}}>
             <Icon name="alert" size={12}/> À améliorer · {monthName}
           </div>
-          <div style={{fontSize:10,color:C.text4,marginBottom:10,fontWeight:500}}>
+          <div style={{fontSize:11,color:C.text4,marginBottom:10,fontWeight:500}}>
             Classement pondéré : les non-négociables remontent de +20 points dans la priorité.
           </div>
           {improvementList.map(h=>(
@@ -2618,7 +2956,7 @@ const CompareMetric = ({label, cur, prev, suffix}) => {
   const up = d != null && d >= 0;
   return (
     <div style={{background:C.card2,border:`1px solid ${C.border}`,borderRadius:10,padding:"10px 12px"}}>
-      <div style={{fontSize:10,color:C.text4,fontWeight:600,letterSpacing:0.4,textTransform:"uppercase"}}>{label}</div>
+      <div style={{fontSize:11,color:C.text4,fontWeight:600,letterSpacing:0.4,textTransform:"uppercase"}}>{label}</div>
       <div style={{display:"flex",alignItems:"baseline",gap:6,marginTop:4}}>
         <div style={{fontSize:18,fontWeight:800,color:C.text,letterSpacing:-0.4}}>{cur}{suffix}</div>
         <div style={{fontSize:11,color:C.text4,fontWeight:500}}>vs {prev}{suffix}</div>
@@ -3119,13 +3457,13 @@ Sois précis, basé sur les vraies données.`;
               maxWidth:"88%",padding:"11px 14px",
               borderRadius:m.role==="user"?"14px 14px 4px 14px":"14px 14px 14px 4px",
               background: m.role==="user" ? C.gold : m.action ? C.green+"14" : C.card,
-              color: m.role==="user" ? "#0a0a0a" : C.text,
+              color: m.role==="user" ? ON_GOLD : C.text,
               border: m.role==="assistant" ? `1px solid ${m.action?C.green+"30":C.border}` : "none",
               fontSize:14,lineHeight:1.55,whiteSpace:"pre-wrap",fontFamily:FONT
             }}>
               {m.content.split(/(\*\*[^*]+\*\*)/g).map((part,i)=>
                 part.startsWith("**")
-                  ? <b key={i} style={{color:m.role==="user"?"#0a0a0a":m.action?C.green:C.gold,fontWeight:700}}>{part.slice(2,-2)}</b>
+                  ? <b key={i} style={{color:m.role==="user"?ON_GOLD:C.gold,fontWeight:700}}>{part.slice(2,-2)}</b>
                   : <span key={i}>{part}</span>
               )}
             </div>
@@ -3184,7 +3522,7 @@ Sois précis, basé sur les vraies données.`;
           style={{
             width:42,height:42,borderRadius:12,border:"none",
             background: (loading||!input.trim()) ? C.border : `linear-gradient(135deg, ${C.gold}, ${C.goldD})`,
-            color:"#0a0a0a",cursor:(loading||!input.trim())?"not-allowed":"pointer",
+            color:ON_GOLD,cursor:(loading||!input.trim())?"not-allowed":"pointer",
             display:"inline-flex",alignItems:"center",justifyContent:"center",
             flexShrink:0,fontFamily:FONT,transition:"all .15s"
           }}>
@@ -3196,16 +3534,15 @@ Sois précis, basé sur les vraies données.`;
 }
 
 // ─── Global FloatingAgent: FAB + slide-up drawer, available on every page ──
-function FloatingAgent(shared) {
-  const [open, setOpen] = useState(false);
+function FloatingAgent({open, setOpen, ...shared}) {
 
-  // Close on Esc
+  // Fermeture à l'Échap
   useEffect(() => {
     if (!open) return;
     const onKey = (e) => { if (e.key === "Escape") setOpen(false); };
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
-  }, [open]);
+  }, [open, setOpen]);
 
   return (
     <>
@@ -3221,12 +3558,12 @@ function FloatingAgent(shared) {
             width:56, height:56, borderRadius:"50%",
             background:`linear-gradient(135deg, ${C.gold}, ${C.goldD})`,
             border:"none",
-            cursor:"pointer", display:"flex", alignItems:"center", justifyContent:"center",
+            cursor:"pointer", alignItems:"center", justifyContent:"center",
             boxShadow:"0 14px 36px -10px rgba(245,192,86,0.5), 0 0 0 4px rgba(245,192,86,0.08)",
             transition:"transform .2s cubic-bezier(.2,.8,.2,1), box-shadow .2s",
             fontFamily: FONT,
           }}>
-          <Icon name="sparkles" size={22} color="#0a0a0a"/>
+          <Icon name="sparkles" size={22} color={ON_GOLD}/>
         </button>
       )}
 
@@ -3260,7 +3597,7 @@ function FloatingAgent(shared) {
                 <Icon name="sparkles" size={18} color={C.gold}/>
                 <div style={{minWidth:0}}>
                   <div style={{fontWeight:700,fontSize:15,letterSpacing:-0.3,color:C.text}}>Growth Agent</div>
-                  <div style={{fontSize:10,color:C.text4,fontWeight:500,letterSpacing:0.3}}>Voix · Texte · Actions</div>
+                  <div style={{fontSize:11,color:C.text4,fontWeight:500,letterSpacing:0.3}}>Voix · Texte · Actions</div>
                 </div>
               </div>
               <IconBtn name="x" onClick={()=>setOpen(false)} size={18}/>
@@ -3558,7 +3895,7 @@ function EveningTab({journal, setJournal, body, setBody, activeDayKey, setActive
           <div style={{fontWeight:700,fontSize:22,lineHeight:1,letterSpacing:-0.5}}>Le soir</div>
           <div style={{fontSize:12,color:C.text3,marginTop:4,textTransform:"capitalize"}}>{fmtDate(day)}</div>
         </div>
-        <div style={{fontSize:10,color:dirty?C.gold:C.text4,fontWeight:600,whiteSpace:"nowrap"}}>
+        <div style={{fontSize:11,color:dirty?C.gold:C.text4,fontWeight:600,whiteSpace:"nowrap"}}>
           {dirty ? "…" : (saved0.at || Object.keys(marks).length || text) ? "enregistré" : ""}
         </div>
       </div>
@@ -3594,7 +3931,7 @@ function EveningTab({journal, setJournal, body, setBody, activeDayKey, setActive
             <Icon name="activity" size={15} color={C.green}/>
             <div style={{fontSize:11,fontWeight:800,letterSpacing:1.2,color:C.green}}>COMMENT ÇA S'EST PASSÉ</div>
           </div>
-          <div style={{fontSize:10,color:C.text4,fontWeight:600}}>{answered}/{CHECKIN.length}</div>
+          <div style={{fontSize:11,color:C.text4,fontWeight:600}}>{answered}/{CHECKIN.length}</div>
         </div>
         <div style={{fontSize:11,color:C.text4,marginBottom:14}}>Vingt secondes. Un chiffre par ligne, rien à rédiger.</div>
 
@@ -3607,8 +3944,8 @@ function EveningTab({journal, setJournal, body, setBody, activeDayKey, setActive
               </div>
               <Scale value={marks[c.id] ?? null} onChange={v=>setMark(c.id, v)} pos={c.pos}/>
               <div style={{display:"flex",justifyContent:"space-between",marginTop:4}}>
-                <div style={{fontSize:10,color:C.text4}}>{c.lo}</div>
-                <div style={{fontSize:10,color:C.text4}}>{c.hi}</div>
+                <div style={{fontSize:11,color:C.text4}}>{c.lo}</div>
+                <div style={{fontSize:11,color:C.text4}}>{c.hi}</div>
               </div>
             </div>
           ))}
@@ -3673,7 +4010,7 @@ function EveningTab({journal, setJournal, body, setBody, activeDayKey, setActive
               j'écoute
             </div>
           )}
-          <div style={{marginLeft:"auto",fontSize:10,color:C.text4}}>
+          <div style={{marginLeft:"auto",fontSize:11,color:C.text4}}>
             {text.trim() ? `${text.trim().split(/\s+/).length} mots` : ""}
           </div>
         </div>
@@ -3706,13 +4043,13 @@ function EveningTab({journal, setJournal, body, setBody, activeDayKey, setActive
           <div style={{display:"flex",flexDirection:"column",gap:14}}>
             {ai.constat && (
               <div>
-                <div style={{fontSize:10,fontWeight:800,letterSpacing:1,color:C.text4,marginBottom:4}}>CONSTAT</div>
+                <div style={{fontSize:11,fontWeight:800,letterSpacing:1,color:C.text4,marginBottom:4}}>CONSTAT</div>
                 <div style={{fontSize:14,color:C.text,lineHeight:1.6}}>{ai.constat}</div>
               </div>
             )}
             {ai.hypothese && (
               <div style={{background:C.card2,border:`1px solid ${C.border}`,borderRadius:12,padding:"12px 14px"}}>
-                <div style={{fontSize:10,fontWeight:800,letterSpacing:1,color:C.gold,marginBottom:4}}>PISTE</div>
+                <div style={{fontSize:11,fontWeight:800,letterSpacing:1,color:C.gold,marginBottom:4}}>PISTE</div>
                 <div style={{fontSize:14,color:C.text,lineHeight:1.6}}>{ai.hypothese}</div>
               </div>
             )}
@@ -3760,7 +4097,7 @@ function EveningTab({journal, setJournal, body, setBody, activeDayKey, setActive
             {ai ? "Relancer l'analyse" : "Analyser ma journée"}
           </Btn>
           {!canAnalyse && !busy && (
-            <div style={{fontSize:10,color:C.text4,marginTop:8}}>
+            <div style={{fontSize:11,color:C.text4,marginTop:8}}>
               Note au moins un axe, ou écris quelques lignes.
             </div>
           )}
@@ -4145,11 +4482,11 @@ function FocusSection({back, workSess, setWorkSess, tasks, activeDayKey, focusTi
     <div style={{display:"flex",flexDirection:"column",gap:14,animation:"fadeIn .3s"}}>
       <BackBtn back={back} title="Focus"/>
       <div style={{display:"grid",gridTemplateColumns:"1fr 1fr",gap:10}}>
-        <Card style={{textAlign:"center",padding:14}}><div style={{fontSize:26,fontWeight:800,color:C.gold,letterSpacing:-0.7}}>{fmtMin(todayMin)||"0m"}</div><div style={{fontSize:10,color:C.text4,fontWeight:500,marginTop:3}}>Aujourd'hui</div></Card>
-        <Card style={{textAlign:"center",padding:14}}><div style={{fontSize:26,fontWeight:800,color:C.green,letterSpacing:-0.7}}>{fmtMin(weekMin)||"0m"}</div><div style={{fontSize:10,color:C.text4,fontWeight:500,marginTop:3}}>Cette semaine</div></Card>
+        <Card style={{textAlign:"center",padding:14}}><div style={{fontSize:26,fontWeight:800,color:C.gold,letterSpacing:-0.7}}>{fmtMin(todayMin)||"0m"}</div><div style={{fontSize:11,color:C.text4,fontWeight:500,marginTop:3}}>Aujourd'hui</div></Card>
+        <Card style={{textAlign:"center",padding:14}}><div style={{fontSize:26,fontWeight:800,color:C.green,letterSpacing:-0.7}}>{fmtMin(weekMin)||"0m"}</div><div style={{fontSize:11,color:C.text4,fontWeight:500,marginTop:3}}>Cette semaine</div></Card>
       </div>
       <Card glow>
-        {targetMin>0 && <div style={{marginBottom:12}}><PBar value={pct} color={C.gold} h={6}/><div style={{fontSize:10,color:C.text3,textAlign:"right",marginTop:3}}>{Math.round(pct)}% · {fmtMin(Math.max(0,targetMin-Math.floor(elapsed/60)))} restant</div></div>}
+        {targetMin>0 && <div style={{marginBottom:12}}><PBar value={pct} color={C.gold} h={6}/><div style={{fontSize:11,color:C.text3,textAlign:"right",marginTop:3}}>{Math.round(pct)}% · {fmtMin(Math.max(0,targetMin-Math.floor(elapsed/60)))} restant</div></div>}
         <div style={{display:"flex",alignItems:"center",gap:10,marginBottom:16}}>
           <div style={{fontSize:40,fontWeight:800,fontVariantNumeric:"tabular-nums",flex:1,color:running?C.gold:C.text,letterSpacing:-1.5}}>{fmt(elapsed)}</div>
           {running && elapsed > 0 && (
@@ -4179,8 +4516,8 @@ function FocusSection({back, workSess, setWorkSess, tasks, activeDayKey, focusTi
             return (
               <div key={d} style={{flex:1,textAlign:"center"}}>
                 <div style={{height:`${Math.max(min>0?(min/maxM)*66:0,min>0?4:0)}px`,background:min>=120?C.gold:min>0?C.gold+"60":C.border,borderRadius:"4px 4px 0 0",marginBottom:4,transition:"height .5s"}}/>
-                <div style={{fontSize:9,color:C.text4,fontWeight:500}}>{DAY_NAMES[parseDate(d).getDay()]}</div>
-                {min>0&&<div style={{fontSize:9,color:C.text3}}>{fmtMin(min)}</div>}
+                <div style={{fontSize:11,color:C.text4,fontWeight:500}}>{DAY_NAMES[parseDate(d).getDay()]}</div>
+                {min>0&&<div style={{fontSize:11,color:C.text3}}>{fmtMin(min)}</div>}
               </div>
             );
           })}
@@ -4383,12 +4720,12 @@ function ProfileSection({back, profile, setProfile, habits, setHabits, completio
         <div style={{display:"grid",gridTemplateColumns:"repeat(auto-fit, minmax(120px, 1fr))",gap:6}}>
           {summary.map(({k,n}) => (
             <div key={k} style={{background:C.bg2,border:`1px solid ${C.border2}`,borderRadius:8,padding:"6px 8px"}}>
-              <div style={{fontSize:9,color:C.text4,fontWeight:600,letterSpacing:0.3,textTransform:"uppercase"}}>{k}</div>
+              <div style={{fontSize:11,color:C.text4,fontWeight:600,letterSpacing:0.3,textTransform:"uppercase"}}>{k}</div>
               <div style={{fontSize:13,fontWeight:700,color:n>0?C.green:C.text4,letterSpacing:-0.2,marginTop:1}}>{n}</div>
             </div>
           ))}
         </div>
-        <div style={{fontSize:10,color:C.text4,marginTop:10,fontWeight:500,lineHeight:1.5}}>
+        <div style={{fontSize:11,color:C.text4,marginTop:10,fontWeight:500,lineHeight:1.5}}>
           Conseil : exporte une sauvegarde MAINTENANT, puis 1 fois par semaine.
         </div>
       </Card>
@@ -4461,7 +4798,7 @@ function NotesSection({back, notes, setNotes}) {
               color:C.text,padding:"14px 16px",fontSize:14,outline:"none",
               fontFamily:FONT,lineHeight:1.65,boxSizing:"border-box",
             }}/>
-          <div style={{display:"flex",justifyContent:"space-between",alignItems:"center",marginTop:10,gap:8,fontSize:10,color:C.text4,fontWeight:500}}>
+          <div style={{display:"flex",justifyContent:"space-between",alignItems:"center",marginTop:10,gap:8,fontSize:11,color:C.text4,fontWeight:500}}>
             <span style={{display:"inline-flex",alignItems:"center",gap:5}}>
               <Icon name="check" size={11} color={C.green}/> Sauvegarde automatique
             </span>
@@ -4519,7 +4856,7 @@ function NotesSection({back, notes, setNotes}) {
                   <div style={{fontSize:15,fontWeight:700,letterSpacing:-0.3,minWidth:0,flex:1,overflow:"hidden",textOverflow:"ellipsis",whiteSpace:"nowrap"}}>
                     {n.title || "Sans titre"}
                   </div>
-                  <span style={{fontSize:10,color:C.text4,fontWeight:500,flexShrink:0,whiteSpace:"nowrap"}}>
+                  <span style={{fontSize:11,color:C.text4,fontWeight:500,flexShrink:0,whiteSpace:"nowrap"}}>
                     {updated ? new Date(updated).toLocaleDateString("fr-FR",{day:"numeric",month:"short"}) : ""}
                   </span>
                 </div>
@@ -4655,26 +4992,26 @@ function FinanceSection({back, finance, setFinance}) {
 
       {/* Hero — net balance + period summary */}
       <Card glow style={{padding:18}}>
-        <div style={{fontSize:10,color:C.text3,fontWeight:700,letterSpacing:0.8,marginBottom:6}}>SOLDE NET</div>
+        <div style={{fontSize:11,color:C.text3,fontWeight:700,letterSpacing:0.8,marginBottom:6}}>SOLDE NET</div>
         <div style={{fontSize:36,fontWeight:800,color: allBalance>=0?C.green:C.red, letterSpacing:-1.2,lineHeight:1}}>
           {allBalance>=0?"+":""}{finFmt(allBalance)} €
         </div>
         <div style={{fontSize:11,color:C.text4,fontWeight:500,marginTop:6}}>Toutes transactions · {txs.length}</div>
         <div style={{display:"grid",gridTemplateColumns:"1fr 1fr 1fr",gap:8,marginTop:16}}>
           <div style={{padding:"10px 12px",borderRadius:10,background:C.green+"0e",border:`1px solid ${C.green}24`}}>
-            <div style={{fontSize:9,color:C.text3,fontWeight:700,letterSpacing:0.5}}>REVENUS</div>
+            <div style={{fontSize:11,color:C.text3,fontWeight:700,letterSpacing:0.5}}>REVENUS</div>
             <div style={{fontSize:15,fontWeight:800,color:C.green,letterSpacing:-0.3,marginTop:2}}>+{finFmt(income)}€</div>
           </div>
           <div style={{padding:"10px 12px",borderRadius:10,background:C.red+"0e",border:`1px solid ${C.red}24`}}>
-            <div style={{fontSize:9,color:C.text3,fontWeight:700,letterSpacing:0.5}}>DÉPENSES</div>
+            <div style={{fontSize:11,color:C.text3,fontWeight:700,letterSpacing:0.5}}>DÉPENSES</div>
             <div style={{fontSize:15,fontWeight:800,color:C.red,letterSpacing:-0.3,marginTop:2}}>−{finFmt(expense)}€</div>
           </div>
           <div style={{padding:"10px 12px",borderRadius:10,background:C.bg2,border:`1px solid ${C.border2}`}}>
-            <div style={{fontSize:9,color:C.text3,fontWeight:700,letterSpacing:0.5}}>SOLDE</div>
+            <div style={{fontSize:11,color:C.text3,fontWeight:700,letterSpacing:0.5}}>SOLDE</div>
             <div style={{fontSize:15,fontWeight:800,color:balance>=0?C.green:C.red,letterSpacing:-0.3,marginTop:2}}>{balance>=0?"+":""}{finFmt(balance)}€</div>
           </div>
         </div>
-        <div style={{fontSize:10,color:C.text4,marginTop:8,fontWeight:500}}>Période : {periodLabel}</div>
+        <div style={{fontSize:11,color:C.text4,marginTop:8,fontWeight:500}}>Période : {periodLabel}</div>
       </Card>
 
       {/* Period selector */}
