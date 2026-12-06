@@ -143,8 +143,15 @@ function parisToday() {
 }
 
 export default async function handler(req, res) {
+  // Chaque réponse porte un champ `message` : une phrase en français, prête à
+  // être affichée en notification par le raccourci. C'est le seul champ qu'il
+  // ait à lire, succès comme erreur — sans ça, un échec s'affiche comme une
+  // notification vide et on ne sait pas pourquoi.
+  const dire = (code, message, extra = {}) =>
+    res.status(code).json({ ok: code === 200, message, ...extra });
+
   if (req.method !== "POST") {
-    return res.status(405).json({ error: "POST uniquement" });
+    return dire(405, "Cette adresse n'accepte que POST.");
   }
 
   const expected = process.env.HEALTH_TOKEN;
@@ -152,15 +159,12 @@ export default async function handler(req, res) {
     // Fermé par défaut. Mieux vaut que rien ne marche et qu'on sache
     // pourquoi, plutôt qu'une adresse d'écriture ouverte à tout l'internet
     // parce qu'une variable manquait.
-    return res.status(503).json({
-      error: "HEALTH_TOKEN n'est pas configuré sur le serveur",
-      aide: "Poser la variable HEALTH_TOKEN dans les réglages Vercel du projet, puis redéployer.",
-    });
+    return dire(503, "Le serveur n'a pas de jeton configuré (HEALTH_TOKEN). Rien n'a été enregistré.");
   }
 
   const given = req.headers["x-growth-token"];
   if (given !== expected) {
-    return res.status(401).json({ error: "Jeton invalide" });
+    return dire(401, "Jeton refusé : vérifie l'en-tête x-growth-token du raccourci.");
   }
 
   let body = req.body;
@@ -168,7 +172,7 @@ export default async function handler(req, res) {
     try { body = JSON.parse(body); } catch { body = { sleepRaw: body }; }
   }
   if (!body || typeof body !== "object") {
-    return res.status(400).json({ error: "Corps de requête illisible" });
+    return dire(400, "Corps de requête illisible.");
   }
 
   const day = /^\d{4}-\d{2}-\d{2}$/.test(body.date || "") ? body.date : parisToday();
@@ -188,15 +192,24 @@ export default async function handler(req, res) {
     raw: typeof body.sleepRaw === "string" ? body.sleepRaw.slice(0, 4000) : null,
   };
 
-  // Rien d'exploitable : on le dit, plutôt que d'écrire une ligne vide qui
-  // ferait croire que la nuit a été enregistrée.
-  if (entry.sleepMin == null && entry.steps == null && entry.restingHr == null) {
-    return res.status(422).json({
-      error: "Aucune donnée reconnue",
+  // Rien de chiffré compris. Deux cas très différents :
+  const rien = entry.sleepMin == null && entry.steps == null && entry.restingHr == null;
+
+  // 1. Rien du tout n'est arrivé — le raccourci n'a rien trouvé dans Santé.
+  //    Là il n'y a rien à garder, et le dire est plus utile qu'écrire une
+  //    ligne vide qui ferait croire que la nuit a été enregistrée.
+  if (rien && !entry.raw) {
+    return dire(422, "Rien reçu : le raccourci n'a trouvé aucune donnée dans Santé.", {
       recu: Object.keys(body),
-      apercu: typeof body.sleepRaw === "string" ? body.sleepRaw.slice(0, 200) : null,
     });
   }
+
+  // 2. Du texte est bien arrivé, mais l'analyse ne l'a pas compris. On
+  //    l'enregistre QUAND MÊME, marqué `unparsed`. Le format exact que
+  //    produit Raccourcis dépend de la langue et de la version d'iOS : si on
+  //    jetait ce texte, il faudrait attendre la nuit suivante à chaque
+  //    correction de l'analyse. Conservé, l'analyse peut être rejouée.
+  entry.unparsed = rien;
 
   try {
     // Lecture, fusion, écriture. Cette adresse est la seule à écrire le
@@ -209,7 +222,7 @@ export default async function handler(req, res) {
       current = fromFs(json.fields?.v) || {};
     } else if (got.status !== 404) {
       const detail = await got.text();
-      return res.status(502).json({ error: "Lecture Firestore refusée", detail: detail.slice(0, 300) });
+      return dire(502, "La base a refusé la lecture.", { detail: detail.slice(0, 300) });
     }
 
     current[day] = { ...(current[day] || {}), ...entry };
@@ -221,7 +234,7 @@ export default async function handler(req, res) {
     });
     if (!put.ok) {
       const detail = await put.text();
-      return res.status(502).json({ error: "Écriture Firestore refusée", detail: detail.slice(0, 300) });
+      return dire(502, "La base a refusé l'écriture.", { detail: detail.slice(0, 300) });
     }
 
     // On renvoie ce qui a été compris, pas un simple « OK » : le raccourci
@@ -229,17 +242,21 @@ export default async function handler(req, res) {
     // bien été lue sans avoir à ouvrir l'application.
     const h = entry.sleepMin != null ? Math.floor(entry.sleepMin / 60) : null;
     const m = entry.sleepMin != null ? entry.sleepMin % 60 : null;
-    return res.status(200).json({
-      ok: true,
-      jour: day,
-      resume: [
-        entry.sleepMin != null ? `Sommeil ${h} h ${String(m).padStart(2, "0")}` : null,
-        entry.steps != null ? `${Math.round(entry.steps).toLocaleString("fr-FR")} pas` : null,
-        entry.restingHr != null ? `${Math.round(entry.restingHr)} bpm au repos` : null,
-      ].filter(Boolean).join(" · ") || "Rien à signaler",
-      details: { sleepMin: entry.sleepMin, steps: entry.steps, restingHr: entry.restingHr, echantillons: sleep?.samples ?? 0 },
-    });
+    const resume = [
+      entry.sleepMin != null ? `Sommeil ${h} h ${String(m).padStart(2, "0")}` : null,
+      entry.steps != null ? `${Math.round(entry.steps).toLocaleString("fr-FR")} pas` : null,
+      entry.restingHr != null ? `${Math.round(entry.restingHr)} bpm au repos` : null,
+    ].filter(Boolean).join(" · ");
+
+    return dire(200, rien
+      ? `Reçu mais pas compris : ${entry.raw.length} caractères conservés tels quels pour le ${day}. L'analyse sera corrigée sans que tu aies à refaire la nuit.`
+      : `${day} — ${resume}`,
+      {
+        jour: day,
+        resume: resume || "Rien à signaler",
+        details: { sleepMin: entry.sleepMin, steps: entry.steps, restingHr: entry.restingHr, echantillons: sleep?.samples ?? 0 },
+      });
   } catch (e) {
-    return res.status(502).json({ error: "Firestore injoignable", detail: String(e?.message || e) });
+    return dire(502, "Base injoignable : " + String(e?.message || e));
   }
 }
