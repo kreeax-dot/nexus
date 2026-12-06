@@ -368,7 +368,32 @@ export default async function handler(req, res) {
       return dire(502, "La base a refusé la lecture.", { detail: detail.slice(0, 300) });
     }
 
-    current[day] = { ...(current[day] || {}), ...entry };
+    // ── Une nuit déjà mesurée ne peut que s'allonger ────────────────────
+    // Si le raccourci part pendant que Nour dort — automatisation réglée
+    // trop tard, ou nuit commencée plus tôt que d'habitude — la session
+    // « en cours » ne fait que quelques dizaines de minutes, et elle
+    // écraserait la vraie nuit déjà enregistrée le matin.
+    //
+    // Apple n'enlève jamais de minutes à une nuit passée : il n'en ajoute.
+    // Une mesure PLUS COURTE pour un jour déjà renseigné est donc toujours
+    // une mesure incomplète, jamais une correction. On garde l'ancienne,
+    // avec son brut, pour que les chiffres et le texte restent cohérents.
+    // Les pas, eux, sont toujours mis à jour : eux grandissent dans la
+    // journée, et la dernière valeur est la bonne.
+    const avant = current[day] || {};
+    const nuitTronquee =
+      avant.sleepMin != null && entry.sleepMin != null && entry.sleepMin < avant.sleepMin;
+    if (nuitTronquee) {
+      entry.sleepMin   = avant.sleepMin;
+      entry.awakeMin   = avant.awakeMin ?? null;
+      entry.inBedMin   = avant.inBedMin ?? null;
+      entry.sleepStart = avant.sleepStart ?? null;
+      entry.sleepEnd   = avant.sleepEnd ?? null;
+      entry.raw        = avant.raw ?? entry.raw;
+      entry.rawDur     = avant.rawDur ?? entry.rawDur;
+    }
+
+    current[day] = { ...avant, ...entry };
 
     const put = await fetch(DOC, {
       method: "PATCH",
@@ -394,7 +419,9 @@ export default async function handler(req, res) {
 
     return dire(200, rien
       ? `Reçu mais pas compris : ${entry.raw.length} caractères conservés tels quels pour le ${day}. L'analyse sera corrigée sans que tu aies à refaire la nuit.`
-      : `${day} — ${resume}`,
+      : nuitTronquee
+        ? `${day} — ${resume} (nuit déjà enregistrée ce matin, conservée : la mesure reçue était plus courte)`
+        : `${day} — ${resume}`,
       {
         jour: day,
         resume: resume || "Rien à signaler",
