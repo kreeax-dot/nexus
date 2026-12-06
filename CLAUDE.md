@@ -1,0 +1,269 @@
+# Growth / Nexus — mémoire projet pour Claude Code
+
+À lire EN PREMIER quand une session Claude Code s'ouvre sur ce projet.
+Rapatrié sur le MacBook le 6 décembre 2026 depuis GitHub, après la perte
+d'accès au PC Windows d'origine.
+
+---
+
+## Le projet
+
+Application personnelle de suivi d'habitudes et de progression, en français.
+Le repo s'appelle `nexus`, l'application s'appelle **Growth** — c'est le même
+projet, ne pas chercher un second repo.
+
+Mono-utilisateur : il n'y a pas de compte, pas de connexion, pas de rôles.
+Un seul identifiant fixe, `ndz_nexus`, codé en dur.
+
+- Repo : https://github.com/kreeax-dot/nexus (**public**)
+- En ligne : https://nexus-sigma-ochre.vercel.app
+- Branche de production : `main`, déploiement automatique Vercel
+- Une seule branche distante, rien en attente de fusion
+
+## Stack réelle
+
+| | |
+|---|---|
+| Framework | React 19 + Vite 8 (`@vitejs/plugin-react`) |
+| Langage | **JavaScript**, pas TypeScript — il n'y a donc PAS de `tsc` |
+| Base de données | Firebase Firestore (SDK web v12) |
+| Authentification | aucune |
+| Style | CSS inline dans les composants + `src/App.css` |
+| Hébergement | Vercel, preset Vite, Node 24 |
+
+Tout le code applicatif tient dans **un seul fichier de ~4 600 lignes** :
+`src/App.jsx`. Les cinq onglets (Today, Tasks, Soir, Analytics, Me), l'agent IA
+flottant, la configuration Firebase et les composants y sont tous.
+`src/main.jsx` ne fait que monter `<App/>`.
+
+À côté, `api/ai.js` est une **fonction serverless** (relais IA) servie par
+Vercel en production et montée par un petit plugin de `vite.config.js` en
+développement — le même fichier dans les deux cas, pour ne jamais tester un
+chemin différent de celui qui tourne en ligne.
+
+## Commandes
+
+```bash
+npm install                      # une fois
+npm run dev                      # serveur local (http://localhost:5173)
+npm run build                    # build de production
+npm run lint                     # ESLint
+npm run preview                  # servir le build
+node scripts/check-firestore.mjs # contrôle de la connexion à la base
+```
+
+Il n'y a **pas** de typecheck : le projet est en JavaScript. Le contrôle
+avant de pousser, c'est `npm run build`.
+
+`npm run lint` remonte **16 erreurs et 5 avertissements** — c'est la
+référence : si le compte monte, c'est que le changement en cours en a ajouté.
+Elles sont antérieures au rapatriement (essentiellement
+`react-hooks/set-state-in-effect`) et ne bloquent pas le build. Ne pas les « corriger » en
+masse sans raison : ce sont des appels `setState` dans des effets qui
+fonctionnent, et y toucher à l'aveugle casserait des écrans.
+
+## Déploiement
+
+Le dossier est relié au projet Vercel `nexus` (`vercel link` fait le
+6 décembre 2026 ; le dossier `.vercel/` est ignoré par git).
+
+Pousser sur `main` déclenche un déploiement en production dans la minute.
+Donc : `npm run build` **toujours** avant `git push origin main`.
+
+Aucune variable d'environnement n'est définie sur Vercel, et l'application
+n'en a besoin d'aucune pour fonctionner.
+
+## Variables d'environnement
+
+Toutes facultatives, décrites dans `.env.example`. L'application tourne sans
+aucune d'elles.
+
+Côté navigateur (préfixe `VITE_`, **visible en clair dans le bundle** — jamais
+de clé ici) : `VITE_AI_API_URL` (défaut `/api/ai`), `VITE_AI_MODEL`.
+
+Côté serveur, lues par `api/ai.js` et jamais envoyées au navigateur :
+`AI_API_URL` (défaut `https://text.pollinations.ai/openai`), `AI_MODEL`,
+`AI_API_KEY` (si un jour on passe à un fournisseur payant).
+
+`.env.local` existe mais ne contient qu'un `VERCEL_OIDC_TOKEN` créé
+automatiquement par la CLI Vercel. Il est ignoré par git. Ne jamais le
+commiter, ne jamais recopier son contenu ailleurs.
+
+## Données (Firestore)
+
+Pas de migrations SQL, pas de schéma : Firestore est sans schéma. Les
+données vivent dans **14 documents** sous `users/ndz_nexus/data/{clé}`,
+chacun contenant un champ unique `v` :
+
+```
+habits  completions  tasks   projects  body    work    journal
+profile sports       goals   activeDay personalRoutines notes finance
+```
+
+État constaté le 6 décembre 2026 : 13 documents sur 14 présents
+(`journal` n'existe pas encore), environ 126 Ko au total, les plus récents
+écrits la veille. `node scripts/check-firestore.mjs` réaffiche ce tableau
+à la demande — s'en servir plutôt que de supposer que la base répond.
+
+## L'IA : comment elle est branchée
+
+Le navigateur n'appelle plus le fournisseur directement. Il appelle `/api/ai`,
+sur son propre domaine, et le relais fait suivre.
+
+**Pourquoi** : depuis décembre 2026, Pollinations répond
+`403 Missing Turnstile token` à toute requête venant d'une page web. Le même
+appel passe depuis un serveur. Sans le relais, l'agent flottant ET l'analyse du
+soir sont morts.
+
+**Limite restante** : en gratuit, Pollinations n'accepte **qu'une réponse
+toutes les 45 secondes par adresse IP** (`402 FREE_LIMIT`). L'interface le dit
+explicitement au lieu d'afficher une erreur opaque. En production, les requêtes
+sortent des adresses de Vercel, partagées entre nombre de clients : la limite y
+sera atteinte bien plus souvent que depuis une connexion personnelle. Si
+l'analyse devient capricieuse en ligne, ce n'est pas un bug — c'est qu'il faut
+une clé (`AI_API_KEY` côté serveur), et rien d'autre à changer dans le code.
+
+## Le rituel du soir (onglet « Soir »)
+
+Une page, deux gestes, puis une analyse :
+
+1. **Cinq notes de 0 à 10** — énergie, humeur, tension, satisfaction, maîtrise.
+   Inspirées du PANAS court (affect positif / négatif), réduites pour tenir en
+   vingt secondes. Elles sont **fixes** : changer les questions rendrait les
+   comparaisons dans le temps illisibles, ce qui est tout leur intérêt.
+2. **Un debrief libre**, tapé ou dicté. La dictée longue passe par
+   `useDictation` (et non `useVoiceInput`, qui ne sert qu'aux commandes courtes
+   de l'agent) : le navigateur coupe la reconnaissance après quelques secondes
+   de silence, donc on la relance à chaque `onend` tant que l'utilisateur n'a
+   pas arrêté.
+3. **L'analyse** renvoie trois blocs — constat, piste, question — et demande à
+   Nour ce qu'il en pense. Sa réponse est conservée et réinjectée dans les
+   analyses des jours suivants, pour que l'IA cesse de reproposer un angle
+   déjà exploré.
+
+**La réponse de Nour est une impression, jamais un verdict**, et c'est
+délibéré. Trois niveaux : « Je pense que oui » / « Peut-être » / « Je pense
+que non », plus un champ libre toujours disponible. Il l'a demandé en ces
+termes : l'IA a les faits, lui n'a qu'un ressenti, et aucun des deux ne peut
+trancher seul. Ne pas « simplifier » en un oui/non binaire : le prompt dit
+explicitement à l'IA qu'une piste écartée peut rester vraie, et qu'elle doit
+chercher un autre angle plutôt que d'abandonner.
+
+Les données vont dans `journal[jour]` : `{checkin, text, ai, feedback,
+feedbackNote, at}`. L'énergie est **aussi** recopiée dans `body[jour].energy` :
+la tuile « Énergie moyenne » d'Analytics lisait déjà ce champ, que rien
+n'écrivait — elle était vide depuis toujours.
+
+La page travaille sur le **jour actif**, pas sur la date du calendrier, parce
+que c'est sur le jour actif que sont cochées les habitudes et enregistré le
+sommeil. Si le jour actif a pris du retard, un bandeau le signale et propose de
+revenir à aujourd'hui.
+
+## Dictée rapide d'une tâche (onglet « Tâches »)
+
+Bouton **Dicter** à côté de « Tâche ». On parle, on appuie sur « Terminer », la
+tâche est créée. Une dictée = une tâche.
+
+Le décodage (`parseSpokenTask`) est **local, pas IA** : importance
+(« important », « urgent » → haute ; « si j'ai le temps » → basse), échéance
+(« demain », « après-demain », « aujourd'hui », « la semaine prochaine », un
+jour de la semaine), puis nettoyage des amorces parlées (« faut pas que
+j'oublie de… »). C'est délibéré : instantané, gratuit, et ça marche quand l'IA
+est hors quota. Le but n'est pas de deviner juste à tous les coups, c'est que
+rien ne se perde entre la pensée et l'écran.
+
+Garde-fous : le dit exact est toujours recopié dans les notes de la tâche, et
+si le nettoyage a tout emporté, on garde le texte brut. La tâche porte
+`draft: true` et un badge **BROUILLON** jusqu'à la première édition.
+
+## Pièges connus
+
+- **`useFS` écrit SANS `{ merge: true }`, et c'est voulu.** Firestore fusionne
+  les maps en profondeur : avec `merge`, une clé retirée de l'objet local
+  restait indéfiniment en base. On écrivait des suppressions qui ne
+  supprimaient rien — une journée effacée revenait au rechargement, et la
+  tuile Énergie gardait des valeurs orphelines. Le document ne contient qu'un
+  champ `v`, toujours réécrit en entier : l'écraser est exact. Ne pas
+  « rétablir » le merge. Le garde-fou contre l'écrasement n'est pas le merge,
+  c'est le refus d'écrire tant que l'état local n'est pas hydraté.
+
+- **Le jour actif n'avance qu'à la clôture d'une journée** (modal de l'onglet
+  Today). Si Nour cesse de clore, tout ce qu'il note part à l'ancienne date.
+  Au 6 décembre 2026, son jour actif accusait 68 jours de retard.
+
+- **La base est unique.** Le serveur local et le site déployé écrivent dans
+  le MÊME Firestore, sur le MÊME identifiant `ndz_nexus`. Il n'y a pas de
+  base de test. Toute case cochée en local modifie les vraies données.
+  Ne jamais lancer un script d'écriture « pour voir ».
+
+- **Sonder le bon chemin.** Interroger `users/ndz_nexus` renvoie un 403
+  trompeur : les règles Firestore couvrent `users/{uid}/data/{clé}`, pas le
+  document parent. Un contrôle doit viser un document de données réel.
+  C'est l'erreur qu'a faite la première version du script de contrôle.
+
+- **La configuration Firebase est en dur dans `src/App.jsx`** (lignes 9-16).
+  C'est normal et voulu pour une application web Firebase : ces valeurs sont
+  publiques par conception, la protection vient des règles Firestore, pas du
+  secret de la clé. Ne pas « sécuriser » ça en les déplaçant dans un `.env` :
+  Vite les réinjecterait de toute façon en clair dans le bundle.
+
+- **En revanche, la base est ouverte en lecture sans authentification.**
+  Le repo est public, le chemin est donc connu de tous. Tant qu'il n'y a pas
+  d'authentification, n'importe qui peut lire ces données. À arbitrer avec
+  Nour avant d'y mettre quoi que ce soit de sensible.
+
+- **Cache local IndexedDB.** `useFS` hydrate d'abord depuis le cache, puis
+  depuis le serveur, et REFUSE toute écriture tant qu'aucun instantané réel
+  n'est arrivé. C'est le garde-fou qui empêche les valeurs par défaut
+  d'écraser les données du cloud. Ne pas le contourner.
+
+- **Bandeau d'état.** Si Firestore refuse la lecture, l'application affiche
+  un bandeau rouge « Accès Firestore refusé » avec la marche à suivre, et
+  bloque les écritures. Pas de bandeau = tout va bien.
+
+- **Un seul fichier de 4 100 lignes.** Avant d'éditer `src/App.jsx`, repérer
+  la section par `grep -n` plutôt que de lire le fichier entier.
+
+- **Le bundle fait 670 Ko** (198 Ko gzip) et Vite le signale à chaque build.
+  C'est connu, ce n'est pas une régression.
+
+## Sauvegardes
+
+`node scripts/backup.mjs` écrit un JSON horodaté dans `backups/` (ignoré par
+git). Lecture seule, ne touche à rien. À lancer avant tout changement qui
+touche à la façon dont les données sont écrites.
+
+Il n'existe **volontairement pas** de script de restauration : une
+restauration ne doit jamais pouvoir partir toute seule.
+
+## Ce que Nour doit faire lui-même
+
+1. **Protéger la base.** L'application n'a aucune authentification : les règles
+   Firestore autorisent forcément la lecture ET l'écriture à qui connaît le
+   chemin, et le repo est public. Un mot de passe est prévu, après les
+   améliorations en cours. En attendant, les sauvegardes sont le filet.
+2. **Remettre son jour actif à aujourd'hui** s'il veut que ce qu'il note
+   tombe à la bonne date (bouton dans l'onglet Soir).
+3. **Décider pour l'IA** : rester en gratuit avec une analyse toutes les
+   45 secondes, ou poser une `AI_API_KEY` sur Vercel.
+4. **Rien n'a été poussé ni déployé.** À faire quand il le décidera, en
+   sachant que pousser sur `main` déploie dans la minute.
+
+## Ce qui reste à construire (demandé, pas encore fait)
+
+- **Gamification** : une maison / un être vivant qui se construit ou se
+  dégrade selon la régularité, pour rendre la progression visible.
+- **Montre connectée** : récupérer le sommeil et l'activité. Attention, c'est
+  un chantier administratif autant que technique — l'ancienne API Fitbit est
+  **fermée depuis le 2 novembre 2026**, remplacée par la Google Health API,
+  dont les autorisations sont « restreintes » et demandent une vérification
+  Google. Les anciens jetons ne sont pas réutilisables.
+- **Récaps hebdomadaires et mensuels** qui relient sommeil, sport, humeur et
+  habitudes sur la durée — c'est là que les notes du soir prennent leur sens.
+
+## Note sur la machine précédente
+
+Développé sur un PC Windows auquel Nour n'a plus accès. Le clone GitHub
+donne 100 % du code : une seule branche, aucun secret hors du repo, aucune
+variable d'environnement sur Vercel. Rien n'a été perdu, hormis d'éventuels
+commits jamais poussés depuis ce PC.

@@ -117,7 +117,15 @@ function useFS(key, def) {
     }
     const next = typeof v === "function" ? v(val) : v;
     setVal(next);
-    try { await setDoc(ref, { v: next }, { merge: true }); }
+    // PAS de { merge: true } : Firestore fusionne les maps en profondeur, donc
+    // une clé retirée de l'objet local resterait indéfiniment en base. On
+    // écrivait alors des suppressions qui ne supprimaient rien (une journée
+    // effacée revenait au rechargement). Le document ne contient qu'un seul
+    // champ `v`, qu'on réécrit toujours en entier : l'écraser est exact, et
+    // c'est la seule façon qu'une suppression soit vraiment enregistrée.
+    // L'écriture est de toute façon refusée tant que l'état local n'a pas été
+    // hydraté (garde ci-dessus), donc on n'écrase jamais avec des valeurs par défaut.
+    try { await setDoc(ref, { v: next }); }
     catch (err) { console.warn("[useFS] write error for", key, err?.code || err?.message || err); }
   }, [val, ref]);
 
@@ -254,6 +262,67 @@ const fmtDate = d => parseDate(d).toLocaleDateString("fr-FR",{weekday:"long",day
 const fmtShort = d => parseDate(d).toLocaleDateString("fr-FR",{day:"numeric",month:"short"});
 const fmtMin = m => m >= 60 ? `${Math.floor(m/60)}h${m%60>0?String(m%60).padStart(2,"0"):""}` : `${m}m`;
 const lastN = n => Array.from({length:n},(_,i)=>{ const d=new Date(); d.setDate(d.getDate()-(n-1-i)); return d.toISOString().split("T")[0]; });
+// ─── Tâche dictée : en tirer l'essentiel, sans passer par l'IA ──────────────
+// Volontairement local : instantané, gratuit, et ça marche même quand l'IA est
+// hors quota. Le but n'est pas de deviner juste à tous les coups, c'est que
+// RIEN ne se perde entre la pensée et l'écran. Ce qui est mal rangé se corrige
+// en deux secondes ; une idée oubliée ne revient pas.
+const SPOKEN_DAYS = ["dimanche","lundi","mardi","mercredi","jeudi","vendredi","samedi"];
+
+function parseSpokenTask(raw) {
+  const original = (raw || "").trim();
+  if (!original) return null;
+  let s = original;
+
+  // Importance
+  let priority = "medium";
+  if (/\b(important|importante|urgent|urgente|absolument|surtout|vital|primordial)\b/i.test(s)) priority = "high";
+  else if (/\b(si j'ai le temps|pas urgent|quand je peux|un de ces jours)\b/i.test(s)) priority = "low";
+
+  // Échéance
+  const t0 = todayStr();
+  let scheduledFor = "";
+  if (/\bapr[èe]s[- ]demain\b/i.test(s))                      scheduledFor = addDays(t0, 2);
+  else if (/\bdemain\b/i.test(s))                             scheduledFor = addDays(t0, 1);
+  else if (/\baujourd'?hui\b/i.test(s))                       scheduledFor = t0;
+  else if (/\b(semaine prochaine|la semaine qui vient)\b/i.test(s)) scheduledFor = addDays(t0, 7);
+  else {
+    const m = s.toLowerCase().match(/\b(dimanche|lundi|mardi|mercredi|jeudi|vendredi|samedi)\b/);
+    if (m) {
+      const cur = parseDate(t0).getDay();
+      let delta = (SPOKEN_DAYS.indexOf(m[1]) - cur + 7) % 7;
+      if (delta === 0) delta = 7;  // « mardi » dit un mardi, c'est mardi prochain
+      scheduledFor = addDays(t0, delta);
+    }
+  }
+
+  // Ménage : on enlève les amorces parlées et les mots déjà convertis en
+  // champs, pour que le titre soit l'action et rien d'autre.
+  s = s
+    .replace(/^(alors|bon|euh|donc|voil[àa])[,\s]+/i, "")
+    .replace(/\bfaut\s+pas\s+(que\s+)?j'?\s*oublie\s+(de\s+|d')?/gi, "")
+    .replace(/\bil\s+faut\s+(que\s+)?je\s+/gi, "")
+    .replace(/\bn'?oublie\s+pas\s+(de\s+|d')?/gi, "")
+    .replace(/\b(je dois|j'?ai besoin de|je veux|penser [àa]|pense [àa]|rappelle[- ]moi de)\s*/gi, "")
+    .replace(/\b(important|importante|urgent|urgente|absolument|surtout|vital|primordial)\b/gi, "")
+    .replace(/\b(si j'ai le temps|pas urgent|quand je peux|un de ces jours)\b/gi, "")
+    .replace(/\b(la\s+)?(apr[èe]s[- ]demain|demain|aujourd'?hui|semaine prochaine|semaine qui vient)\b/gi, "")
+    .replace(/\b(dimanche|lundi|mardi|mercredi|jeudi|vendredi|samedi)\b/gi, "")
+    .replace(/\s{2,}/g, " ")
+    .replace(/^[\s,;.:'’-]+|[\s,;.:'’-]+$/g, "")
+    // Les mots retirés laissent parfois une préposition orpheline en tête
+    // (« …j'oublie DEMAIN DE faire X » → « de faire X »).
+    .replace(/^(de\s+|d'\s*|[àa]\s+|que\s+)/i, "")
+    .replace(/^[\s,;.:'’-]+/g, "")
+    .trim();
+
+  // Si le ménage a tout emporté, on garde le dit brut : mieux vaut un titre
+  // maladroit qu'une tâche vide.
+  if (s.length < 2) s = original;
+
+  return { title: s.charAt(0).toUpperCase() + s.slice(1), priority, scheduledFor };
+}
+
 const monthRange = (year, month) => {
   const days = new Date(year, month+1, 0).getDate();
   return Array.from({length:days},(_,i)=>`${year}-${String(month+1).padStart(2,"0")}-${String(i+1).padStart(2,"0")}`);
@@ -475,6 +544,7 @@ const Logo = ({size=32}) => (
 const TABS = [
   {id:"today",   icon:"sun",          l:"Today"},
   {id:"tasks",   icon:"listCheck",    l:"Tasks"},
+  {id:"soir",    icon:"moon",         l:"Soir"},
   {id:"analyse", icon:"bar",          l:"Analytics"},
   {id:"me",      icon:"user",         l:"Me"},
 ];
@@ -824,6 +894,7 @@ export default function App() {
           ) : null}
           {tab==="today"   && <TodayTab {...shared}/>}
           {tab==="tasks"   && <TasksTab {...shared}/>}
+          {tab==="soir"    && <EveningTab key={activeDayKey} {...shared}/>}
           {tab==="analyse" && <AnalyseTab {...shared}/>}
           {tab==="me"      && <MeTab {...shared}/>}
         </main>
@@ -1552,10 +1623,46 @@ function TasksTab({tasks,setTasks,projects,setProjects}) {
   const empty = {title:"",priority:"medium",project:"",scheduledFor:"",notes:""};
   const [d, setD] = useState(empty);
 
+  // ── Capture vocale d'une tâche ────────────────────────────────────────────
+  // Une dictée = une tâche. On range d'abord, on trie ensuite : la tâche est
+  // créée telle quelle, marquée brouillon, et le dit exact est conservé dans
+  // les notes au cas où le décodage ait raté quelque chose.
+  const taskDict = useDictation();
+  const [heard, setHeard] = useState("");
+  const heardRef = useRef("");
+
+  const startDictation = () => {
+    heardRef.current = ""; setHeard("");
+    taskDict.start(chunk => {
+      heardRef.current = (heardRef.current ? heardRef.current + " " : "") + chunk;
+      setHeard(heardRef.current);
+    });
+  };
+
+  const stopDictation = () => {
+    // La phrase en cours n'est pas toujours finalisée au moment du stop :
+    // on la récupère avant que le hook ne la jette.
+    const tail = taskDict.partial;
+    taskDict.stop();
+    const raw = `${heardRef.current} ${tail || ""}`.trim();
+    heardRef.current = ""; setHeard("");
+    const parsed = parseSpokenTask(raw);
+    if (!parsed) return;
+    setTasks(prev => [...(prev || []), {
+      ...parsed,
+      id: Date.now().toString(),
+      project: "",
+      notes: raw,
+      done: false,
+      draft: true,
+      createdAt: todayStr(),
+    }]);
+  };
+
   const save = () => {
     if (!d.title.trim()) return;
     if (editTask) {
-      setTasks(p => p.map(t => t.id === editTask.id ? {...t, ...d, priority:normPrio(d.priority)} : t));
+      setTasks(p => p.map(t => t.id === editTask.id ? {...t, ...d, priority:normPrio(d.priority), draft:false} : t));
     } else {
       setTasks(p => [...(p||[]), {...d, id:Date.now().toString(), done:false, createdAt:todayStr(), priority:normPrio(d.priority)}]);
     }
@@ -1645,8 +1752,35 @@ function TasksTab({tasks,setTasks,projects,setProjects}) {
         <div style={{display:"flex",gap:8}}>
           <Btn onClick={()=>{setD(empty);setEditTask(null);setForm("new");}} style={{padding:"8px 14px"}}><Icon name="plus" size={14}/> Tâche</Btn>
           <Btn onClick={()=>setProjectForm(true)} variant="ghost" style={{padding:"8px 14px"}}><Icon name="plus" size={14}/> Projet</Btn>
+          {taskDict.supported && (
+            <Btn onClick={taskDict.recording ? stopDictation : startDictation}
+                 variant={taskDict.recording ? "danger" : "ghost"}
+                 style={{padding:"8px 14px"}}>
+              <Icon name={taskDict.recording ? "stop" : "mic"} size={14}/>
+              {taskDict.recording ? "Terminer" : "Dicter"}
+            </Btn>
+          )}
         </div>
       </div>
+
+      {taskDict.recording && (
+        <Card style={{padding:"12px 14px",borderColor:`${C.red}44`}}>
+          <div style={{display:"flex",alignItems:"center",gap:8,marginBottom:6}}>
+            <span style={{width:7,height:7,borderRadius:"50%",background:C.red,animation:"pulse 1.4s ease-in-out infinite"}}/>
+            <div style={{fontSize:11,fontWeight:800,letterSpacing:1.2,color:C.red}}>J'ÉCOUTE</div>
+          </div>
+          <div style={{fontSize:14,color:heard||taskDict.partial?C.text:C.text4,lineHeight:1.55,minHeight:22}}>
+            {heard}{taskDict.partial ? (heard ? " " : "") + taskDict.partial : ""}
+            {!heard && !taskDict.partial && "Dis ce que tu as à faire…"}
+          </div>
+          <div style={{fontSize:10,color:C.text4,marginTop:8}}>
+            « Terminer » crée la tâche. « Demain », « important », un jour de la semaine : c'est rangé tout seul.
+          </div>
+        </Card>
+      )}
+      {taskDict.error && (
+        <div style={{fontSize:11,color:C.red}}>{taskDict.error}</div>
+      )}
 
       <div style={{display:"flex",gap:6,flexWrap:"wrap",alignItems:"center"}}>
         <FilterChip active={filter==="all"} onClick={()=>setFilter("all")}>Toutes</FilterChip>
@@ -1829,6 +1963,13 @@ const TaskCard = ({task,setTasks,onEdit,onAssignToday}) => {
         </button>
         <div style={{flex:1,minWidth:0}}>
           <div style={{display:"flex",alignItems:"center",gap:6}}>
+            {task.draft && !task.done && (
+              <span title="Dictée à relire" style={{
+                fontSize:9,fontWeight:800,letterSpacing:0.6,color:C.gold,
+                background:`${C.gold}1a`,border:`1px solid ${C.gold}40`,
+                borderRadius:5,padding:"1px 5px",flexShrink:0,
+              }}>BROUILLON</span>
+            )}
             {!task.done && prio !== "low" && (
               <span title={`Importance ${p.label.toLowerCase()}`} aria-label={`Importance ${p.label.toLowerCase()}`} style={{
                 width:6,height:6,borderRadius:"50%",background:prioColor,flexShrink:0,
@@ -2501,10 +2642,16 @@ function mockReply(msg, sc, bodyT, tasks, sportLog, habits) {
   return `Je peux toujours exécuter des commandes sans réseau :\n• *ajoute une tâche : ...*\n• *crée une habitude : ...*\n• *j'ai couru 5km* (tracking sport auto)\n• *mes priorités* · *analyse ma semaine* · *mon sommeil*`;
 }
 
-// ─── AI backend: keyless by default (Pollinations, OpenAI-compatible) ────────
-// Override by setting VITE_AI_API_URL. Expected POST body: {model, messages}.
-// Response: OpenAI chat-completions shape — data.choices[0].message.content.
-const AI_URL   = import.meta.env.VITE_AI_API_URL   || "https://text.pollinations.ai/openai";
+// ─── Backend IA : via notre propre relais /api/ai ────────────────────────────
+// On n'appelle PLUS le fournisseur directement depuis le navigateur. Depuis
+// décembre 2026 Pollinations répond « Missing Turnstile token » (403) à tout
+// appel venant d'une page web ; le même appel passe depuis un serveur. Le
+// relais vit dans api/ai.js (fonction Vercel en production, middleware Vite en
+// développement — le même fichier dans les deux cas).
+// VITE_AI_API_URL reste possible pour viser un autre endpoint, mais attention :
+// tout ce qui est préfixé VITE_ est visible dans le bundle. Une clé se pose
+// côté serveur, dans AI_API_KEY, jamais ici.
+const AI_URL   = import.meta.env.VITE_AI_API_URL   || "/api/ai";
 const AI_MODEL = import.meta.env.VITE_AI_MODEL     || "openai";
 
 async function callAI({system, history, signal}) {
@@ -2518,7 +2665,18 @@ async function callAI({system, history, signal}) {
     body: JSON.stringify({ model: AI_MODEL, messages, max_tokens: 500 }),
     signal,
   });
-  if (!res.ok) throw new Error(`HTTP ${res.status}`);
+  if (!res.ok) {
+    // Le relais nous renvoie un objet d'erreur structuré. On le rattache à
+    // l'exception pour que l'appelant puisse distinguer « limite atteinte,
+    // réessaie dans 20 s » d'une vraie panne.
+    let info = {};
+    try { info = await res.json(); } catch { /* réponse non JSON */ }
+    const err = new Error(info.error || `HTTP ${res.status}`);
+    err.status = res.status;
+    err.code = info.code || null;
+    err.retryAfter = info.retryAfter || null;
+    throw err;
+  }
   const data = await res.json();
   return (
     data?.choices?.[0]?.message?.content ||
@@ -2579,6 +2737,87 @@ function useVoiceInput({ onResult, lang = "fr-FR" } = {}) {
   }, []);
 
   return { supported, state, partial, start, stop };
+}
+
+// ─── Dictée longue (Web Speech API) ──────────────────────────────────────────
+// `useVoiceInput` au-dessus sert aux commandes courtes de l'agent : une phrase,
+// puis il coupe. Le debrief du soir dure 5 à 15 minutes, et le navigateur coupe
+// la reconnaissance tout seul après quelques secondes de silence. On relance
+// donc une nouvelle session à chaque `onend` tant que l'utilisateur n'a pas
+// appuyé sur stop. Chaque bout de phrase définitif est remonté par `onChunk`
+// et ajouté au texte : rien n'est gardé en mémoire volatile, donc une coupure
+// réseau ou un onglet qui se recharge ne perd que la phrase en cours.
+function useDictation({ lang = "fr-FR" } = {}) {
+  const [recording, setRecording] = useState(false);
+  const [partial, setPartial] = useState("");
+  const [error, setError] = useState("");
+  const recRef = useRef(null);
+  const wantRef = useRef(false);
+  const chunkRef = useRef(null);
+
+  const supported = typeof window !== "undefined" &&
+    !!(window.SpeechRecognition || window.webkitSpeechRecognition);
+
+  const start = useCallback((onChunk) => {
+    if (!supported || wantRef.current) return;
+    chunkRef.current = onChunk;
+    wantRef.current = true;
+    setError("");
+    const SR = window.SpeechRecognition || window.webkitSpeechRecognition;
+
+    const spin = () => {
+      const rec = new SR();
+      rec.lang = lang;
+      rec.interimResults = true;
+      rec.continuous = true;
+
+      rec.onresult = (e) => {
+        let interim = "", final = "";
+        for (let i = e.resultIndex; i < e.results.length; i++) {
+          const t = e.results[i][0].transcript;
+          if (e.results[i].isFinal) final += t; else interim += t;
+        }
+        if (final.trim()) chunkRef.current?.(final.trim());
+        setPartial(interim);
+      };
+
+      rec.onerror = (e) => {
+        // not-allowed / service-not-allowed = refus explicite : inutile d'insister.
+        // no-speech / network / aborted = incidents normaux d'une longue dictée,
+        // onend relancera.
+        if (e?.error === "not-allowed" || e?.error === "service-not-allowed") {
+          wantRef.current = false;
+          setError("Le micro est bloqué. Autorise-le dans les réglages du navigateur.");
+        }
+      };
+
+      rec.onend = () => {
+        setPartial("");
+        if (!wantRef.current) { setRecording(false); return; }
+        try { spin(); } catch { wantRef.current = false; setRecording(false); }
+      };
+
+      recRef.current = rec;
+      rec.start();
+    };
+
+    try { spin(); setRecording(true); }
+    catch { wantRef.current = false; setRecording(false); }
+  }, [supported, lang]);
+
+  const stop = useCallback(() => {
+    wantRef.current = false;
+    try { recRef.current?.stop(); } catch { /* noop */ }
+    setRecording(false);
+    setPartial("");
+  }, []);
+
+  useEffect(() => () => {
+    wantRef.current = false;
+    try { recRef.current?.stop(); } catch { /* noop */ }
+  }, []);
+
+  return { supported, recording, partial, error, start, stop };
 }
 
 // ─── AgentChat: the chat panel itself (used inside FloatingAgent) ────────────
@@ -2963,6 +3202,507 @@ function FloatingAgent(shared) {
 // ═══════════════════════════════════════════════════════════════════════════════
 // ME (HUB)
 // ═══════════════════════════════════════════════════════════════════════════════
+
+// ─── SOIR : debrief + check-in émotionnel ────────────────────────────────────
+// Un seul rituel, une seule page, deux gestes :
+//   1) cinq notes de 0 à 10 — cinq, pas quinze, pour que ça tienne en 20 s ;
+//   2) un debrief libre, dicté ou tapé.
+// Puis l'IA relit l'ensemble et propose UNE hypothèse, qu'elle soumet à Nour.
+// Sa réponse est conservée et renvoyée dans les analyses suivantes : c'est ce
+// qui empêche l'IA de ressasser une théorie déjà démentie.
+//
+// Les cinq axes s'inspirent du PANAS court (affect positif / affect négatif,
+// Watson & Clark), réduit et traduit : on garde l'activation (énergie), la
+// valence (humeur), la tension (affect négatif), plus deux axes propres au
+// suivi de Nour (satisfaction, maîtrise). Ils sont FIXES — changer les
+// questions d'un mois à l'autre rendrait les comparaisons dans le temps
+// illisibles, ce qui est tout l'intérêt de les noter.
+const CHECKIN = [
+  {id:"energy",       l:"Énergie",      q:"Ton niveau d'énergie sur la journée",      lo:"À plat",      hi:"Plein",      pos:true},
+  {id:"mood",         l:"Humeur",       q:"Comment tu t'es senti, globalement",       lo:"Mauvaise",    hi:"Excellente", pos:true},
+  {id:"tension",      l:"Tension",      q:"À quel point tu t'es senti tendu, stressé",lo:"Serein",      hi:"Très tendu", pos:false},
+  {id:"satisfaction", l:"Satisfaction", q:"Satisfait de ce que tu as fait aujourd'hui",lo:"Pas du tout",hi:"Totalement", pos:true},
+  {id:"control",      l:"Maîtrise",     q:"Tu as mené ta journée, ou tu l'as subie",  lo:"Subie",       hi:"Menée",      pos:true},
+];
+
+// Rangée 0–10. Un tap, pas un glissement : sur téléphone le glissement rate
+// une fois sur trois et transforme un geste de 2 s en corvée.
+const Scale = ({value, onChange, pos}) => {
+  const col = pos ? C.green : C.orange;
+  return (
+    <div style={{display:"flex",gap:3}}>
+      {Array.from({length:11},(_,n)=>{
+        const on = value === n;
+        return (
+          <button key={n} type="button"
+            onClick={()=>onChange(on ? null : n)}
+            aria-pressed={on}
+            style={{
+              flex:1, minWidth:0, height:34, cursor:"pointer",
+              fontFamily:FONT, fontSize:11, fontWeight:on?800:600,
+              color: on ? "#05070b" : C.text3,
+              background: on ? col : C.bg2,
+              border:`1px solid ${on ? col : C.border}`,
+              borderRadius:8, padding:0,
+              transition:"background .15s, color .15s, border-color .15s",
+            }}>
+            {n}
+          </button>
+        );
+      })}
+    </div>
+  );
+};
+
+function EveningTab({journal, setJournal, body, setBody, activeDayKey, setActiveDayKey,
+                     score, habits, completions, sportLog}) {
+  // On débriefe le JOUR ACTIF, pas la date du calendrier : c'est sur le jour
+  // actif que sont cochées les habitudes et enregistré le sommeil. Débriefer
+  // « aujourd'hui » pendant que le reste de l'app travaille sur un autre jour
+  // produirait une analyse qui parle d'une journée vide.
+  const day = activeDayKey;
+  const late = diffDays(day, todayStr());
+  const saved0 = (journal && journal[day]) || {};
+
+  const [marks, setMarks] = useState(saved0.checkin || {});
+  const [text, setText]   = useState(saved0.text || "");
+  const [ai, setAi]       = useState(saved0.ai || null);
+  const [feedback, setFeedback] = useState(saved0.feedback || null);
+  const [why, setWhy]     = useState(saved0.feedbackNote || "");
+  const [busy, setBusy]   = useState(false);
+  const [err, setErr]     = useState("");
+  const [dirty, setDirty] = useState(false);
+
+  const taRef    = useRef(null);
+  const pending  = useRef({});
+  const timerRef = useRef(null);
+  const abortRef = useRef(null);
+
+  // Enregistrement différé. On n'écrit pas à chaque frappe (chaque écriture est
+  // un aller-retour Firestore) mais on n'attend pas non plus un geste explicite :
+  // un debrief perdu parce que l'onglet s'est fermé, et le rituel est mort.
+  const flush = useCallback(() => {
+    const patch = pending.current;
+    pending.current = {};
+    if (!Object.keys(patch).length) return;
+    setJournal(prev => ({
+      ...(prev || {}),
+      [day]: {...((prev || {})[day] || {}), ...patch, at: new Date().toISOString()},
+    }));
+    setDirty(false);
+  }, [day, setJournal]);
+
+  const queue = useCallback((patch) => {
+    pending.current = {...pending.current, ...patch};
+    setDirty(true);
+    clearTimeout(timerRef.current);
+    timerRef.current = setTimeout(flush, 900);
+  }, [flush]);
+
+  useEffect(() => () => { clearTimeout(timerRef.current); abortRef.current?.abort(); }, []);
+
+  const dict = useDictation();
+
+  const appendChunk = useCallback((chunk) => {
+    setText(prev => {
+      const next = (prev ? prev.replace(/\s+$/, "") + " " : "") + chunk;
+      pending.current = {...pending.current, text: next};
+      return next;
+    });
+    setDirty(true);
+    clearTimeout(timerRef.current);
+    timerRef.current = setTimeout(flush, 900);
+  }, [flush]);
+
+  const setMark = (id, v) => {
+    const next = {...marks};
+    if (v == null) delete next[id]; else next[id] = v;
+    setMarks(next);
+    queue({checkin: next});
+    // L'énergie alimente aussi body[jour].energy : la tuile « Énergie moyenne »
+    // d'Analytics lisait déjà ce champ, que rien n'écrivait. Elle se remplit enfin.
+    if (id === "energy") {
+      setBody(prev => {
+        const d = {...((prev || {})[day] || {})};
+        if (v == null) delete d.energy; else d.energy = v;
+        return {...(prev || {}), [day]: d};
+      });
+    }
+  };
+
+  const answered = CHECKIN.filter(c => marks[c.id] != null).length;
+  const sc = score(day);
+  const dayBody = (body || {})[day] || {};
+
+  // ── Contexte envoyé à l'IA ────────────────────────────────────────────────
+  // Uniquement des faits déjà dans l'app. Jamais de données inventées, et rien
+  // qui ne soit pas du jour analysé ou des sept jours qui le précèdent.
+  const buildContext = () => {
+    const comp = (completions || {})[day] || {};
+    const applicable = (habits || []).filter(h => isApplicable(h, day));
+    const missed = applicable.filter(h => !comp[h.id]).map(h => h.label).filter(Boolean);
+    const done   = applicable.filter(h =>  comp[h.id]).map(h => h.label).filter(Boolean);
+    const sport  = (sportLog || []).filter(s => s.date === day);
+
+    const history = [];
+    for (let i = 1; i <= 7; i++) {
+      const k = addDays(day, -i);
+      const e = (journal || {})[k];
+      const s = score(k);
+      const b = (body || {})[k] || {};
+      if (!e?.checkin && !s.total && b.sleep == null) continue;
+      history.push([
+        fmtShort(k),
+        s.total ? `score ${s.pct}%` : null,
+        b.sleep != null ? `sommeil ${b.sleep}h` : null,
+        e?.checkin ? CHECKIN.filter(c => e.checkin[c.id] != null)
+          .map(c => `${c.l.toLowerCase()} ${e.checkin[c.id]}/10`).join(", ") : null,
+      ].filter(Boolean).join(" · "));
+    }
+
+    // Hypothèses déjà soumises et jugées : on les renvoie pour que l'IA ne
+    // repropose pas une piste que Nour a explicitement écartée.
+    const judged = [];
+    for (let i = 1; i <= 14 && judged.length < 3; i++) {
+      const e = (journal || {})[addDays(day, -i)];
+      if (e?.ai?.hypothese && e.feedback) {
+        const dit = {
+          oui: "il penche plutôt pour",
+          "peut-etre": "il n'est pas sûr",
+          non: "il n'y croit pas trop",
+        }[e.feedback] || e.feedback;
+        judged.push(`« ${e.ai.hypothese} » → ${dit}${e.feedbackNote ? ` (${e.feedbackNote})` : ""}`);
+      }
+    }
+
+    return [
+      `Date : ${fmtDate(day)}`,
+      sc.total ? `Score d'habitudes : ${sc.pct}% (${sc.done}/${sc.total}), non-négociables ${sc.nnDone}/${sc.nnTotal}` : null,
+      dayBody.sleep != null ? `Sommeil : ${dayBody.sleep} h` : null,
+      dayBody.wakeTime ? `Réveil : ${dayBody.wakeTime}` : null,
+      done.length   ? `Habitudes tenues : ${done.join(", ")}` : null,
+      missed.length ? `Habitudes manquées : ${missed.join(", ")}` : null,
+      sport.length  ? `Sport : ${sport.map(s => s.type || "séance").join(", ")}` : "Sport : aucune séance enregistrée",
+      answered ? `Auto-évaluation (0–10) : ${CHECKIN.filter(c => marks[c.id] != null)
+        .map(c => `${c.l.toLowerCase()} ${marks[c.id]}`).join(", ")}` : null,
+      text.trim() ? `Debrief de Nour :\n"""\n${text.trim()}\n"""` : null,
+      history.length ? `Sept jours précédents :\n${history.join("\n")}` : null,
+      judged.length  ? `Hypothèses déjà soumises :\n${judged.join("\n")}` : null,
+    ].filter(Boolean).join("\n");
+  };
+
+  const SYSTEM = [
+    "Tu es l'analyste personnel de Nour dans son application de suivi Growth.",
+    "Il vient de clore sa journée. Tu reçois ses données et son debrief.",
+    "",
+    "Réponds en français, en le tutoyant, sans flatterie, sans morale, sans conseil générique.",
+    "Trois blocs, rien d'autre, exactement dans ce format :",
+    "CONSTAT: une seule phrase sur ce qui ressort de la journée.",
+    "HYPOTHESE: une seule phrase reliant deux éléments concrets de ses données, formulée comme une piste et non comme une certitude.",
+    "QUESTION: une seule question courte demandant à Nour si cette piste lui parle.",
+    "",
+    "N'invente aucune donnée : si une information manque, ne la mentionne pas.",
+    "Les réponses passées de Nour à tes hypothèses sont des IMPRESSIONS, pas des verdicts :",
+    "tu as les chiffres, lui a le vécu. Une piste à laquelle il n'a pas cru peut rester vraie,",
+    "mais ne la repropose pas telle quelle — cherche un autre angle.",
+    "Formule la QUESTION pour lui demander son impression, jamais pour lui faire valider un fait.",
+    "Pas de liste à puces, pas de titre, pas d'introduction.",
+  ].join("\n");
+
+  const analyse = async () => {
+    setErr(""); setBusy(true);
+    flush();
+    abortRef.current?.abort();
+    abortRef.current = new AbortController();
+    try {
+      const raw = await callAI({
+        system: SYSTEM,
+        history: [{role:"user", content: buildContext()}],
+        signal: abortRef.current.signal,
+      });
+      const grab = (tag) => {
+        const m = raw.match(new RegExp(`${tag}\\s*:?\\s*([\\s\\S]*?)(?=\\n\\s*(?:CONSTAT|HYPOTH[ÈE]SE|QUESTION)\\s*:|$)`, "i"));
+        return m ? m[1].trim() : "";
+      };
+      const parsed = {
+        constat:   grab("CONSTAT"),
+        hypothese: grab("HYPOTH[ÈE]SE"),
+        question:  grab("QUESTION"),
+        at: new Date().toISOString(),
+      };
+      // Si le modèle n'a pas respecté le format, on montre sa réponse brute
+      // plutôt que d'afficher trois blocs vides.
+      if (!parsed.constat && !parsed.hypothese) parsed.constat = (raw || "").trim();
+      setAi(parsed);
+      setFeedback(null); setWhy("");
+      queue({ai: parsed, feedback: null, feedbackNote: ""});
+    } catch (e) {
+      if (e?.name !== "AbortError") {
+        // L'IA gratuite est limitée à une réponse toutes les 45 s par adresse IP.
+        // Ce n'est pas une panne : le dire, plutôt que laisser croire à un bug.
+        if (e?.code === "FREE_LIMIT" || e?.status === 402) {
+          setErr(e?.retryAfter
+            ? `L'IA gratuite accepte une analyse toutes les 45 s. Réessaie dans ${e.retryAfter} s — ton debrief est enregistré.`
+            : "L'IA gratuite accepte une analyse toutes les 45 s. Réessaie dans un instant — ton debrief est enregistré.");
+        } else {
+          setErr("L'analyse n'a pas abouti — ton debrief est enregistré, tu peux réessayer.");
+        }
+      }
+    } finally { setBusy(false); }
+  };
+
+  const judge = (v) => { setFeedback(v); queue({feedback: v}); };
+
+  const wipe = () => {
+    if (!confirm("Effacer tes notes, ton debrief et l'analyse de cette journée ?")) return;
+    clearTimeout(timerRef.current);
+    pending.current = {};
+    setMarks({}); setText(""); setAi(null); setFeedback(null); setWhy(""); setErr(""); setDirty(false);
+    setJournal(prev => {
+      const next = {...(prev || {})};
+      delete next[day];
+      return next;
+    });
+    // L'énergie était recopiée dans body pour alimenter Analytics : on la retire
+    // aussi, sans toucher au reste de la journée (sommeil, poids…).
+    setBody(prev => {
+      const d = {...((prev || {})[day] || {})};
+      if (!("energy" in d)) return prev;
+      delete d.energy;
+      return {...(prev || {}), [day]: d};
+    });
+  };
+
+  const canAnalyse = (answered > 0 || text.trim().length > 20) && !busy;
+
+  return (
+    <div style={{display:"flex",flexDirection:"column",gap:14,animation:"fadeIn .3s"}}>
+      <div style={{display:"flex",justifyContent:"space-between",alignItems:"flex-end",gap:10}}>
+        <div>
+          <div style={{fontWeight:700,fontSize:22,lineHeight:1,letterSpacing:-0.5}}>Le soir</div>
+          <div style={{fontSize:12,color:C.text3,marginTop:4,textTransform:"capitalize"}}>{fmtDate(day)}</div>
+        </div>
+        <div style={{fontSize:10,color:dirty?C.gold:C.text4,fontWeight:600,whiteSpace:"nowrap"}}>
+          {dirty ? "…" : (saved0.at || Object.keys(marks).length || text) ? "enregistré" : ""}
+        </div>
+      </div>
+
+      {/* Le jour actif n'avance que lorsqu'on clôt une journée. S'il a pris du
+          retard, tout ce qu'on note ici est rangé à la mauvaise date — et
+          l'analyse comparerait des journées décalées. On le dit, et on offre
+          le rattrapage en un geste. */}
+      {late > 0 && (
+        <Card style={{padding:"12px 14px",borderColor:`${C.gold}44`}}>
+          <div style={{display:"flex",alignItems:"flex-start",gap:10,flexWrap:"wrap"}}>
+            <Icon name="alert" size={15} color={C.gold} style={{flexShrink:0,marginTop:2}}/>
+            <div style={{flex:1,minWidth:180}}>
+              <div style={{fontSize:12,color:C.text,fontWeight:600,lineHeight:1.5}}>
+                Ton jour actif est en retard de {late} jour{late>1?"s":""}.
+              </div>
+              <div style={{fontSize:11,color:C.text3,marginTop:3,lineHeight:1.5}}>
+                Ce que tu notes ici sera rangé au {fmtShort(day)}, pas à aujourd'hui.
+              </div>
+            </div>
+            <Btn variant="ghost" style={{padding:"7px 13px",fontSize:12}}
+                 onClick={()=>setActiveDayKey(todayStr())}>
+              Reprendre aujourd'hui
+            </Btn>
+          </div>
+        </Card>
+      )}
+
+      {/* ── 1. Check-in ──────────────────────────────────────────────────── */}
+      <Card>
+        <div style={{display:"flex",alignItems:"center",justifyContent:"space-between",marginBottom:4}}>
+          <div style={{display:"flex",alignItems:"center",gap:8}}>
+            <Icon name="activity" size={15} color={C.green}/>
+            <div style={{fontSize:11,fontWeight:800,letterSpacing:1.2,color:C.green}}>COMMENT ÇA S'EST PASSÉ</div>
+          </div>
+          <div style={{fontSize:10,color:C.text4,fontWeight:600}}>{answered}/{CHECKIN.length}</div>
+        </div>
+        <div style={{fontSize:11,color:C.text4,marginBottom:14}}>Vingt secondes. Un chiffre par ligne, rien à rédiger.</div>
+
+        <div style={{display:"flex",flexDirection:"column",gap:16}}>
+          {CHECKIN.map(c => (
+            <div key={c.id}>
+              <div style={{display:"flex",justifyContent:"space-between",alignItems:"baseline",marginBottom:6,gap:8}}>
+                <div style={{fontSize:13,fontWeight:700,color:C.text}}>{c.l}</div>
+                <div style={{fontSize:11,color:C.text3,textAlign:"right",minWidth:0}}>{c.q}</div>
+              </div>
+              <Scale value={marks[c.id] ?? null} onChange={v=>setMark(c.id, v)} pos={c.pos}/>
+              <div style={{display:"flex",justifyContent:"space-between",marginTop:4}}>
+                <div style={{fontSize:10,color:C.text4}}>{c.lo}</div>
+                <div style={{fontSize:10,color:C.text4}}>{c.hi}</div>
+              </div>
+            </div>
+          ))}
+        </div>
+      </Card>
+
+      {/* ── 2. Debrief ───────────────────────────────────────────────────── */}
+      <Card>
+        <div style={{display:"flex",alignItems:"center",gap:8,marginBottom:4}}>
+          <Icon name="moon" size={15} color={C.gold}/>
+          <div style={{fontSize:11,fontWeight:800,letterSpacing:1.2,color:C.gold}}>TON DEBRIEF</div>
+        </div>
+        <div style={{fontSize:11,color:C.text4,marginBottom:12}}>
+          Parle ou écris, comme ça vient. Personne ne lit ça à part toi et Growth.
+        </div>
+
+        <textarea
+          ref={taRef}
+          value={text}
+          onChange={e=>{ setText(e.target.value); queue({text:e.target.value}); }}
+          onBlur={flush}
+          rows={7}
+          placeholder="Ce qui s'est passé, ce qui a coincé, ce que tu en retiens…"
+          style={{
+            width:"100%", background:C.bg2, border:`1px solid ${C.border}`, borderRadius:12,
+            padding:"12px 14px", fontFamily:FONT, fontSize:14, color:C.text, lineHeight:1.6,
+            outline:"none", resize:"vertical", minHeight:120,
+          }}/>
+
+        {dict.recording && dict.partial && (
+          <div style={{fontSize:13,color:C.text3,fontStyle:"italic",marginTop:8,lineHeight:1.5}}>
+            {dict.partial}…
+          </div>
+        )}
+        {dict.error && (
+          <div style={{fontSize:11,color:C.red,marginTop:8}}>{dict.error}</div>
+        )}
+
+        <div style={{display:"flex",alignItems:"center",gap:10,marginTop:12,flexWrap:"wrap"}}>
+          {dict.supported ? (
+            <button type="button"
+              onClick={()=> dict.recording ? dict.stop() : dict.start(appendChunk)}
+              style={{
+                display:"inline-flex",alignItems:"center",gap:8,
+                background: dict.recording ? C.red : C.bg2,
+                border:`1px solid ${dict.recording ? C.red : C.border2}`,
+                color: dict.recording ? "#fff" : C.text2,
+                borderRadius:999, padding:"9px 16px", cursor:"pointer",
+                fontFamily:FONT, fontSize:13, fontWeight:700,
+              }}>
+              <Icon name={dict.recording ? "stop" : "mic"} size={15}/>
+              {dict.recording ? "Arrêter la dictée" : "Dicter"}
+            </button>
+          ) : (
+            <div style={{fontSize:11,color:C.text4}}>
+              La dictée n'est pas disponible dans ce navigateur — écris simplement.
+            </div>
+          )}
+          {dict.recording && (
+            <div style={{display:"flex",alignItems:"center",gap:6,fontSize:11,color:C.red,fontWeight:600}}>
+              <span style={{width:7,height:7,borderRadius:"50%",background:C.red,animation:"pulse 1.4s ease-in-out infinite"}}/>
+              j'écoute
+            </div>
+          )}
+          <div style={{marginLeft:"auto",fontSize:10,color:C.text4}}>
+            {text.trim() ? `${text.trim().split(/\s+/).length} mots` : ""}
+          </div>
+        </div>
+      </Card>
+
+      {/* ── 3. Analyse ───────────────────────────────────────────────────── */}
+      <Card>
+        <div style={{display:"flex",alignItems:"center",gap:8,marginBottom:12}}>
+          <Icon name="sparkles" size={15} color={C.green}/>
+          <div style={{fontSize:11,fontWeight:800,letterSpacing:1.2,color:C.green}}>CE QUE GROWTH EN TIRE</div>
+        </div>
+
+        {!ai && !busy && (
+          <div style={{fontSize:12,color:C.text3,marginBottom:12,lineHeight:1.6}}>
+            Growth relit ta journée — tes notes, ton debrief, ton sommeil, tes habitudes —
+            et te propose une piste. À toi de dire s'il voit juste.
+          </div>
+        )}
+
+        {busy && (
+          <div style={{display:"flex",alignItems:"center",gap:10,color:C.text3,fontSize:13,padding:"8px 0"}}>
+            <div style={{width:14,height:14,border:`2px solid ${C.green}`,borderTopColor:"transparent",borderRadius:"50%",animation:"sp 1s linear infinite"}}/>
+            Il relit ta journée…
+          </div>
+        )}
+
+        {err && <div style={{fontSize:12,color:C.red,marginBottom:12}}>{err}</div>}
+
+        {ai && !busy && (
+          <div style={{display:"flex",flexDirection:"column",gap:14}}>
+            {ai.constat && (
+              <div>
+                <div style={{fontSize:10,fontWeight:800,letterSpacing:1,color:C.text4,marginBottom:4}}>CONSTAT</div>
+                <div style={{fontSize:14,color:C.text,lineHeight:1.6}}>{ai.constat}</div>
+              </div>
+            )}
+            {ai.hypothese && (
+              <div style={{background:C.card2,border:`1px solid ${C.border}`,borderRadius:12,padding:"12px 14px"}}>
+                <div style={{fontSize:10,fontWeight:800,letterSpacing:1,color:C.gold,marginBottom:4}}>PISTE</div>
+                <div style={{fontSize:14,color:C.text,lineHeight:1.6}}>{ai.hypothese}</div>
+              </div>
+            )}
+            {ai.question && (
+              <div>
+                <div style={{fontSize:13,color:C.text2,lineHeight:1.6,marginBottom:10}}>{ai.question}</div>
+                <div style={{fontSize:11,color:C.text4,marginBottom:8,lineHeight:1.5}}>
+                  Lui a les chiffres, toi tu as le vécu. Ton impression suffit — tu n'as pas à trancher.
+                </div>
+                <div style={{display:"flex",gap:8,flexWrap:"wrap"}}>
+                  {[{v:"oui",l:"Je pense que oui",c:C.green},
+                    {v:"peut-etre",l:"Peut-être",c:C.gold},
+                    {v:"non",l:"Je pense que non",c:C.text3}].map(b=>(
+                    <button key={b.v} type="button" onClick={()=>judge(b.v)}
+                      style={{
+                        background: feedback===b.v ? b.c : "transparent",
+                        color: feedback===b.v ? "#05070b" : b.c,
+                        border:`1px solid ${feedback===b.v ? b.c : C.border2}`,
+                        borderRadius:999, padding:"7px 15px", cursor:"pointer",
+                        fontFamily:FONT, fontSize:12, fontWeight:700,
+                      }}>{b.l}</button>
+                  ))}
+                </div>
+                {feedback && (
+                  <input
+                    value={why}
+                    onChange={e=>{ setWhy(e.target.value); queue({feedbackNote:e.target.value}); }}
+                    onBlur={flush}
+                    placeholder={feedback === "non"
+                      ? "Ce qui cloche, selon toi (il s'en servira demain)"
+                      : "Ce que tu ajouterais (facultatif)"}
+                    style={{
+                      width:"100%",marginTop:10,background:C.bg2,border:`1px solid ${C.border}`,
+                      borderRadius:10,padding:"9px 12px",fontFamily:FONT,fontSize:13,
+                      color:C.text,outline:"none",
+                    }}/>
+                )}
+              </div>
+            )}
+          </div>
+        )}
+
+        <div style={{marginTop:ai||busy?16:0}}>
+          <Btn onClick={analyse} disabled={!canAnalyse} variant={ai?"ghost":"primary"}>
+            {ai ? "Relancer l'analyse" : "Analyser ma journée"}
+          </Btn>
+          {!canAnalyse && !busy && (
+            <div style={{fontSize:10,color:C.text4,marginTop:8}}>
+              Note au moins un axe, ou écris quelques lignes.
+            </div>
+          )}
+          {(saved0.at || ai || text || Object.keys(marks).length > 0) && (
+            <button type="button" onClick={wipe}
+              style={{
+                display:"block",marginTop:14,background:"none",border:"none",padding:0,
+                color:C.text4,fontFamily:FONT,fontSize:11,cursor:"pointer",textDecoration:"underline",
+              }}>
+              Effacer cette journée
+            </button>
+          )}
+        </div>
+      </Card>
+    </div>
+  );
+}
+
 function MeTab(props) {
   const [section, setSection] = useState("hub");
   if (section === "hub") return <MeHub setSection={setSection} {...props}/>;
