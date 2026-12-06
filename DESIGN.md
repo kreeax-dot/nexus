@@ -105,15 +105,38 @@ Champs de saisie à **16 px minimum** : en dessous, iOS zoome à la saisie.
 - **`.glass`** — le vrai verre, châssis fixe uniquement.
 - **`.pill-row`** — une ligne d'habitude : libellé, puis une coche ronde.
   `.done` l'éclaire de l'intérieur par la gauche.
-- **`.aura`** — la signature. Une lueur en haut d'un bloc dont la hauteur et
-  l'intensité suivent le score du jour. Journée pleine : elle monte haut et
-  vire au blanc chaud. Journée creuse : elle reste basse, l'écran redevient
-  noir. C'est la météo, et elle ne coûte qu'un dégradé.
+- **`.hero` / `.hero-aura`** — la signature, en haut de l'accueil. Deux
+  états, **pas un dégradé continu** :
+  - sous 70 % c'est la **nuit** — fond noir, lueur dorée sourde, encre claire ;
+  - à partir de 70 % **le jour se lève** — fond jaune-blanc sur toute la
+    hauteur du héros, fondu au noir pile à la jonction des habitudes, encre
+    sombre.
+
+  **Pourquoi une bascule et pas un dégradé.** Un chiffre géant posé sur un
+  fond dont la clarté suit ce même chiffre est illisible quelque part : il
+  existe forcément un point où le fond n'est ni assez clair pour de l'encre
+  sombre, ni assez sombre pour de l'encre claire. Mesuré à 75 % avec un
+  dégradé continu : brun-olive, score illisible. La bascule supprime le
+  problème — les deux états sont lisibles, seule la demi-seconde de
+  transition ne l'est pas, et on ne s'arrête pas dans une transition.
+  Effet voulu : franchir 70 % allume l'écran.
+
+  L'intensité varie quand même À L'INTÉRIEUR de chaque état (`force`), donc
+  100 % brille plus que 75 %, et 50 % rayonne plus que 10 %.
+
+  Les deux couches du dégradé tiennent leur valeur sur un **plateau** (44 %
+  et 40 %) avant de s'éteindre : sans lui, un dégradé radial perd la moitié
+  de son opacité à mi-rayon et le fond derrière le chiffre devient sale.
+
   Variables : `--aura-h`, `--aura-a`, `--aura-white`, `--aura-rgb`.
+
+- **La semaine** (`.hero-week`) remplace les flèches de navigation : sept
+  pastilles teintées par le score de leur jour, qui montrent ET qui naviguent.
 - **`.seg`** — segmenté iOS : la pastille **glisse**, elle n'apparaît pas.
 - **Barre d'onglets** — des pastilles rondes posées sur le noir. L'onglet
-  actif est **blanc**, jamais or : l'assistant juste à côté est or, et deux
-  pastilles dorées voisines sont impossibles à distinguer.
+  actif est **blanc**, jamais or : l'assistant est or, et deux pastilles
+  dorées voisines sont impossibles à distinguer. L'assistant ferme la barre
+  à droite — c'est une action, pas une destination.
 
 ---
 

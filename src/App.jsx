@@ -452,14 +452,6 @@ const countsOn = (h, dk, comps) => {
   return isApplicable(h, dk, comps);
 };
 // Calculate sleep duration from wake & bed times (bed is previous evening)
-const calcSleep = (bedTime, wakeTime) => {
-  if (!bedTime || !wakeTime) return null;
-  const [bh,bm] = bedTime.split(":").map(Number);
-  const [wh,wm] = wakeTime.split(":").map(Number);
-  let mins = (wh*60+wm) - (bh*60+bm);
-  if (mins <= 0) mins += 24*60; // crossed midnight
-  return Math.round((mins / 60) * 10) / 10;
-};
 // Heatmap color: smooth red → neutral → green
 const heatColor = (pct, hasData) => {
   if (!hasData) return C.border;
@@ -821,6 +813,11 @@ export default function App() {
   const [notes, setNotes, nt_rdy] = useFS("notes", []);
   // Personal finance — transactions {id, type:"income"|"expense", amount, category, date, note}
   const [finance, setFinance, fin_rdy] = useFS("finance", []);
+  // Les mesures de la montre, déposées par /api/health. L'application ne les
+  // écrit JAMAIS — elle ne fait que les lire. C'est ce qui garantit qu'une
+  // écriture de l'app ne peut pas effacer une nuit enregistrée par le
+  // raccourci (useFS réécrit le document entier, sans fusion).
+  const [health] = useFS("health", {});
 
   const ready = h_rdy && c_rdy && t_rdy && pr_rdy && b_rdy && w_rdy && j_rdy && p_rdy && sl_rdy && g_rdy && adk_rdy && prr_rdy && nt_rdy && fin_rdy;
 
@@ -952,6 +949,7 @@ export default function App() {
     persRoutines, setPersRoutines,
     notes, setNotes,
     finance, setFinance,
+    health,
   };
 
   return (
@@ -1042,14 +1040,8 @@ export default function App() {
 
         <nav className="growth-bottom" aria-label="Navigation principale">
           <div className="growth-bottom-inner">
-            {TABS.map((t,i)=>(
+            {TABS.map(t=>(
               <Fragment key={t.id}>
-                {i===3 && (
-                  <button onClick={()=>setAgentOpen(true)} className="growth-bottom-tab ai"
-                    aria-label="Ouvrir l'assistant">
-                    <span className="growth-bottom-tab-icon"><Icon name="sparkles" size={21}/></span>
-                  </button>
-                )}
                 {/* Pas d'étiquette sous l'icône : à cette taille elle se
                     coupait (« Tâc… », « Ana… »), ce qui est pire que pas de
                     texte du tout. Le nom reste lu par les lecteurs d'écran et
@@ -1062,6 +1054,12 @@ export default function App() {
                 </button>
               </Fragment>
             ))}
+            {/* L'assistant ferme la barre, à droite : c'est une action, pas
+                une destination, et le pouce y arrive naturellement. */}
+            <button onClick={()=>setAgentOpen(true)} className="growth-bottom-tab ai"
+              aria-label="Ouvrir l'assistant" title="Assistant">
+              <span className="growth-bottom-tab-icon"><Icon name="sparkles" size={21}/></span>
+            </button>
           </div>
         </nav>
       </div>
@@ -1277,6 +1275,102 @@ export default function App() {
         }
         .seg-item.on{color:${"#1A1300"}}
 
+        /* ══ LE HÉROS ════════════════════════════════════════════════════
+           Le haut de l'écran d'accueil. Il sort du cadre : les marges
+           négatives annulent exactement le padding de .growth-main, pour que
+           l'aurore aille toucher les bords de l'écran. Si ce padding change,
+           ces marges doivent changer avec lui. */
+        .hero{
+          position:relative; isolation:isolate; overflow:hidden;
+          margin:-20px -16px 0; padding:12px 18px 22px;
+        }
+        @media (min-width:520px){ .hero{margin:-24px -22px 0; padding:14px 24px 24px} }
+        @media (min-width:980px){ .hero{margin:-28px -32px 0; padding:20px 32px 28px} }
+
+        /* L'aurore : deux lueurs superposées — l'or d'abord, le blanc par
+           dessus, qui n'arrive qu'aux scores élevés. Posée derrière le
+           contenu par z-index négatif, contenue par isolation:isolate. */
+        .hero-aura{
+          position:absolute; left:50%; top:0; transform:translateX(-50%);
+          width:180%; height:var(--aura-h,260px); z-index:-1; pointer-events:none;
+          /* Les deux couches tiennent leur valeur sur un plateau avant de
+             s'éteindre. Sans ce plateau, un dégradé radial perd la moitié de
+             son opacité à mi-rayon : la lueur paraissait vive tout en haut et
+             sale derrière le chiffre, qui est pourtant l'endroit qui compte. */
+          background:
+            radial-gradient(78% 94% at 50% 2%,
+              rgba(255,255,255,var(--aura-white,0)) 0%,
+              rgba(255,255,255,var(--aura-white,0)) 44%,
+              rgba(255,255,255,0) 88%),
+            radial-gradient(86% 108% at 50% 0%,
+              rgba(var(--aura-rgb,${GOLD_RGB}),var(--aura-a,.3)) 0%,
+              rgba(var(--aura-rgb,${GOLD_RGB}),var(--aura-a,.3)) 40%,
+              rgba(var(--aura-rgb,${GOLD_RGB}),0) 86%);
+          filter:blur(26px);
+          /* La bascule nuit/jour dure une demi-seconde : assez lente pour
+             qu'on la voie, assez rapide pour qu'on ne s'arrête pas dans la
+             zone illisible du milieu. */
+          transition:height .6s var(--spring), background .55s linear;
+        }
+        .hero-inner{position:relative}
+
+        .hero-top{display:flex;align-items:center;justify-content:space-between;gap:10px;min-height:28px}
+        /* Pastilles sombres translucides : lisibles aussi bien sur le noir
+           que sur l'or vif, donc aucun conditionnel à maintenir. */
+        .hero-chip{
+          display:inline-flex;align-items:center;gap:5px;
+          padding:6px 12px;border-radius:${R.pill}px;
+          background:rgba(0,0,0,.40);border:1px solid rgba(255,255,255,.12);
+          backdrop-filter:blur(10px);-webkit-backdrop-filter:blur(10px);
+          font-size:12px;font-weight:600;letter-spacing:-.1px;color:#EDEDF0;
+          text-transform:capitalize;
+        }
+        .hero-chip-btn{cursor:pointer;font-family:inherit;transition:transform .15s var(--quick)}
+        .hero-chip-btn:active{transform:scale(.94)}
+
+        .hero-label{
+          text-align:center;margin-top:10px;transition:color .55s linear;
+          font-size:15px;font-weight:600;letter-spacing:-.2px;text-transform:capitalize;
+        }
+        .hero-score{
+          text-align:center;
+          font-size:clamp(66px, 24vw, 108px);
+          font-weight:800;line-height:.9;letter-spacing:-.055em;
+          font-variant-numeric:tabular-nums;
+          transition:color .55s linear;
+        }
+        .hero-pct{font-size:.42em;font-weight:700;letter-spacing:-.02em;opacity:.5}
+        .hero-sub{transition:color .55s linear;text-align:center;margin-top:8px;font-size:12px;font-weight:600;letter-spacing:-.1px}
+
+        /* La semaine : sept pastilles qui montrent ET qui naviguent. */
+        .hero-week{display:grid;grid-template-columns:repeat(7,1fr);gap:5px;margin-top:18px}
+        .hero-day{
+          display:flex;flex-direction:column;align-items:center;justify-content:center;gap:1px;
+          padding:8px 0 9px;border-radius:15px;border:1px solid;cursor:pointer;
+          font-family:inherit;
+          transition:transform .18s var(--spring), background .35s var(--spring), color .35s;
+        }
+        .hero-day:disabled{cursor:default}
+        .hero-day:active:not(:disabled){transform:scale(.9)}
+        .hero-day-n{font-size:11px;font-weight:600;opacity:.7;line-height:1}
+        .hero-day-d{font-size:15px;font-weight:700;line-height:1.15;font-variant-numeric:tabular-nums}
+
+        .hero-actions{display:flex;gap:8px;margin-top:14px}
+        .hero-btn{
+          flex:1;display:inline-flex;align-items:center;justify-content:center;gap:7px;
+          min-height:44px;padding:0 14px;border-radius:${R.pill}px;
+          background:rgba(0,0,0,.40);border:1px solid rgba(255,255,255,.13);
+          backdrop-filter:blur(10px);-webkit-backdrop-filter:blur(10px);
+          color:#F2F2F5;font-size:14px;font-weight:600;letter-spacing:-.2px;
+          font-family:inherit;cursor:pointer;
+          transition:transform .13s var(--quick), background .25s;
+        }
+        .hero-btn:active{transform:scale(.97)}
+        .hero-watch{
+          display:flex;flex-wrap:wrap;justify-content:center;align-items:center;gap:4px 14px;
+          margin-top:14px;font-size:12px;font-weight:600;letter-spacing:-.1px;
+        }
+
         /* ── Châssis ──────────────────────────────────────────────────────── */
         .growth-app{min-height:100vh;background:transparent;color:${C.text};font-family:${FONT};display:flex;letter-spacing:-0.1px}
         .growth-side{
@@ -1461,8 +1555,9 @@ export default function App() {
 // ═══════════════════════════════════════════════════════════════════════════════
 // TODAY
 // ═══════════════════════════════════════════════════════════════════════════════
-function TodayTab({habits,completions,toggle,activeDayKey,setActiveDayKey,score,body,setBody,journal,setJournal,tasks,setTasks,workSess,persRoutines,setPersRoutines}) {
+function TodayTab({habits,completions,toggle,activeDayKey,setActiveDayKey,score,body,setJournal,tasks,setTasks,workSess,persRoutines,setPersRoutines,health}) {
   const [viewDay, setViewDay] = useState(activeDayKey);
+  const today = todayStr();
   useEffect(()=>{ setViewDay(activeDayKey); }, [activeDayKey]);
 
   const [closeModal, setCloseModal] = useState(false);
@@ -1480,11 +1575,8 @@ function TodayTab({habits,completions,toggle,activeDayKey,setActiveDayKey,score,
   // Sleep on day N = bedTime stored on day N-1 (previous evening) + wakeTime on day N (this morning).
   const prevDayKey = addDays(viewDay, -1);
   const prevBody   = body[prevDayKey] || {};
-  const nightBedTime = prevBody.bedTime || "";
   // Live computed duration (does not rely on stored sleep field).
-  const computedSleep = calcSleep(nightBedTime, dayBody.wakeTime);
   const isActive = viewDay === activeDayKey;
-  const isFuture = viewDay > todayStr();
   const todayComp = completions[viewDay] || {};
   const sc = score(viewDay);
   const workMin = workSess.filter(s=>s.date===viewDay).reduce((a,b)=>a+(b.duration||0),0);
@@ -1546,7 +1638,6 @@ function TodayTab({habits,completions,toggle,activeDayKey,setActiveDayKey,score,
   },{});
 
   const relativeLabel = () => {
-    const today = todayStr();
     if (viewDay === today) return "Aujourd'hui";
     const d = diffDays(viewDay, today);
     if (d === 1) return "Hier";
@@ -1555,55 +1646,13 @@ function TodayTab({habits,completions,toggle,activeDayKey,setActiveDayKey,score,
     return `Dans ${-d} jours`;
   };
 
-  const updateBody = (patch) => setBody(prev => ({
-    ...prev,
-    [viewDay]: {...(prev[viewDay]||{}), ...patch}
-  }));
-
-  // Routine popup eligibility — only fire when active && content is non-empty.
-  const morningEligible = !!(persRoutines?.morning?.active) && (persRoutines?.morning?.content||"").trim().length > 0;
-  const eveningEligible = !!(persRoutines?.evening?.active) && (persRoutines?.evening?.content||"").trim().length > 0;
-
-  // Correct sleep model: sleep belongs to day N (wake day) and is derived from
-  // body[N-1].bedTime + body[N].wakeTime. Bedtime set on day X affects day X+1's sleep.
-  const handleSetWake = (v) => {
-    const sleep = calcSleep(nightBedTime, v);
-    setBody(prev => {
-      const cur = prev[viewDay] || {};
-      return {...prev, [viewDay]: {...cur, wakeTime: v, sleep: sleep}};
-    });
-    // Fire morning popup whenever a wake time is set/updated and the routine is eligible.
-    if (v && morningEligible) setRoutineModal("morning");
-  };
-  const handleSetBed = (v) => {
-    const nextKey = addDays(viewDay, 1);
-    setBody(prev => {
-      const cur  = prev[viewDay] || {};
-      const next = prev[nextKey] || {};
-      const nextSleep = calcSleep(v, next.wakeTime);
-      return {
-        ...prev,
-        [viewDay]: {...cur,  bedTime: v},
-        [nextKey]: {...next, sleep: nextSleep},
-      };
-    });
-    // Fire evening popup whenever a bedtime is set/updated and the routine is eligible.
-    if (v && eveningEligible) setRoutineModal("evening");
-  };
-  const handleResetSleep = () => {
-    const nextKey = addDays(viewDay, 1);
-    setBody(prev => {
-      const cur  = prev[viewDay] || {};
-      const next = prev[nextKey] || {};
-      // Clearing day N's bedTime must also invalidate day N+1's sleep (which depended on it).
-      const nextSleep = calcSleep("", next.wakeTime);
-      return {
-        ...prev,
-        [viewDay]: {...cur,  bedTime: "", wakeTime: "", sleep: null},
-        [nextKey]: {...next, sleep: nextSleep},
-      };
-    });
-  };
+  // La carte Sommeil a quitté l'accueil : plus rien ici ne règle le réveil
+  // ni le coucher, et les fonctions qui le faisaient (updateBody,
+  // handleSetWake, handleSetBed, handleResetSleep) ont été retirées avec
+  // elle. Elles déclenchaient aussi les fenêtres de routine matin/soir, qui
+  // sont donc inaccessibles pour l'instant. Le modèle de données est intact
+  // (body[jour].sleep / bedTime / wakeTime) : tout revient avec la section
+  // sommeil alimentée par la montre. Le code est dans l'historique git.
 
   const handleClose = () => {
     if (gratitude || win)
@@ -1619,138 +1668,161 @@ function TodayTab({habits,completions,toggle,activeDayKey,setActiveDayKey,score,
 
   return (
     <div style={{display:"flex",flexDirection:"column",gap:14,animation:"fadeIn .3s"}}>
-      {/* Date nav + Preview toggle */}
-      <Card style={{padding:"14px 16px"}}>
-        <div style={{display:"flex",alignItems:"center",justifyContent:"space-between",gap:10}}>
-          <button onClick={()=>setViewDay(addDays(viewDay,-1))} style={navArrow}><Icon name="chevL" size={18}/></button>
-          <div style={{textAlign:"center",flex:1,minWidth:0}}>
-            <div style={{fontWeight:700,fontSize:17,lineHeight:1.1,textTransform:"capitalize",letterSpacing:-0.3}}>{relativeLabel()}</div>
-            <div style={{fontSize:11,color:C.text3,marginTop:3,textTransform:"capitalize"}}>{fmtDate(viewDay)}</div>
-          </div>
-          <button onClick={()=>setViewDay(addDays(viewDay,1))} style={{...navArrow,opacity:isFuture?0.4:1}} disabled={isFuture}><Icon name="chevR" size={18}/></button>
-        </div>
-        <div style={{display:"flex",justifyContent:"center",gap:8,marginTop:10,flexWrap:"wrap"}}>
-          {!isActive && (
-            <Btn onClick={()=>setViewDay(activeDayKey)} variant="outline" style={{padding:"6px 12px",fontSize:12}}>
-              <Icon name="rotate" size={14}/> Revenir au jour actif
-            </Btn>
-          )}
-          {/* Preview toggle — simulates end-of-day score without saving anything. */}
-          <button
-            onClick={togglePreviewMode}
-            title={preview ? "Quitter l'aperçu" : "Simuler le score sans rien enregistrer"}
-            style={{
-              display:"inline-flex",alignItems:"center",gap:6,
-              padding:"6px 12px",borderRadius:999,
-              border:`1px solid ${preview?C.gold:C.border2}`,
-              background: preview ? C.gold+"18" : "transparent",
-              color: preview ? C.gold : C.text3,
-              fontSize:12,fontWeight:600,cursor:"pointer",fontFamily:FONT,
-              transition:"all .15s",
-            }}>
-            <Icon name={preview?"x":"sparkles"} size={13}/> {preview ? "Quitter l'aperçu" : "Aperçu"}
-          </button>
-        </div>
-      </Card>
+      {/* ══ LE HÉROS ══════════════════════════════════════════════════════
+          Tout le haut de l'écran : la date, le score en très grand, la
+          semaine, et deux actions. Derrière, « l'aurore » — une lueur qui
+          monte depuis le haut, d'autant plus haute et plus claire que la
+          journée est pleine, et qui se fond dans le noir juste avant les
+          habitudes.
 
-      {/* Preview banner — distinct visual cue that current values are simulated. */}
+          C'est la météo du jour : on sait où on en est avant d'avoir lu un
+          chiffre. Et ça ne coûte qu'un dégradé.
+
+          Le score passe du blanc au noir quand le fond s'éclaircit, sinon il
+          deviendrait illisible sur la partie claire. Le seuil a été réglé en
+          mesurant le contraste réel à l'écran, pas à l'estime. */}
+      {(() => {
+        const p = Math.max(0, Math.min(1, liveSc.pct / 100));
+
+        // DEUX ÉTATS, PAS UN DÉGRADÉ CONTINU.
+        //
+        // Un chiffre géant posé sur un fond dont la clarté suit ce même
+        // chiffre est illisible quelque part : il existe forcément un point
+        // où le fond n'est ni assez clair pour de l'encre sombre, ni assez
+        // sombre pour de l'encre claire. Mesuré à 75 % : brun-olive, score
+        // illisible.
+        //
+        // Donc le fond bascule d'un coup au seuil, au lieu de traverser
+        // lentement cette zone. En dessous : nuit, texte clair. Au-dessus :
+        // le jour se lève, fond jaune-blanc, encre sombre. Les deux états
+        // sont lisibles ; seule la demi-seconde de transition ne l'est pas,
+        // et une transition n'est pas un état où l'on s'arrête.
+        //
+        // Effet secondaire voulu : franchir 70 % allume l'écran. C'est une
+        // récompense qu'on voit, pas un chiffre qu'on lit.
+        const SEUIL = 0.70;
+        const jour = p >= SEUIL;
+        // L'intensité continue de varier À L'INTÉRIEUR de chaque état : 100 %
+        // brille plus que 75 %, et 50 % rayonne plus que 10 %.
+        const force = jour ? (p - SEUIL) / (1 - SEUIL) : p / SEUIL;
+        const encre  = jour ? "#17150C" : C.text;
+        const encre2 = jour ? "#574E36" : C.text3;
+        const semaine = weekDaysOf(viewDay);
+
+        return (
+          <div className="hero">
+            <div className={`hero-aura${jour?" jour":""}`} style={{
+              // En mode jour la lueur doit couvrir TOUT le héros, sinon la
+              // ligne de détail et la semaine retombent dans le fondu avec
+              // une encre sombre — illisibles. Le passage au noir se fait
+              // alors pile à la jonction avec les habitudes, comme sur la
+              // référence. En mode nuit, tout est en encre claire : une
+              // lueur plus courte suffit.
+              "--aura-h": `${Math.round(jour ? 320 + force * 90 : 190 + force * 120)}px`,
+              "--aura-a": (jour ? 0.62 + force * 0.30 : 0.08 + force * 0.34).toFixed(3),
+              "--aura-white": (jour ? 0.74 + force * 0.22 : 0).toFixed(3),
+            }}/>
+
+            <div className="hero-inner">
+              <div className="hero-top">
+                <span className="hero-chip">{fmtShort(viewDay)}</span>
+                {!isActive && (
+                  <button onClick={()=>setViewDay(activeDayKey)} className="hero-chip hero-chip-btn"
+                    title="Revenir au jour actif">
+                    <Icon name="rotate" size={12}/> Jour actif
+                  </button>
+                )}
+              </div>
+
+              <div className="hero-label" style={{color:encre2}}>
+                {relativeLabel()}
+              </div>
+              <div className="hero-score" style={{color:encre}}>
+                {liveSc.pct}<span className="hero-pct">%</span>
+              </div>
+              <div className="hero-sub" style={{color:encre2}}>
+                {liveSc.done}/{liveSc.total} tenues · non-négociables {liveSc.nnDone}/{liveSc.nnTotal}
+              </div>
+
+              {/* La semaine remplace les deux flèches : on voit où on en est
+                  ET on navigue, au même endroit. Chaque pastille se teinte du
+                  score de son jour. */}
+              <div className="hero-week">
+                {semaine.map((d, i) => {
+                  const sd = score(d);
+                  const futur = d > today;
+                  const sel = d === viewDay;
+                  const f = sd.total ? sd.pct / 100 : 0;
+                  return (
+                    <button key={d} onClick={()=>!futur && setViewDay(d)} disabled={futur}
+                      className={`hero-day${sel?" sel":""}`}
+                      aria-current={sel?"date":undefined}
+                      aria-label={`${DAY_FULL[i]} ${d}${sd.total?` · ${sd.pct}%`:""}`}
+                      style={{
+                        opacity: futur ? .3 : 1,
+                        background: sel ? (jour ? "#1C1910" : "#FFFFFF")
+                          : sd.total ? (jour ? `rgba(90,70,14,${(0.10 + f*0.30).toFixed(2)})`
+                                             : `rgba(${GOLD_RGB},${(0.10 + f*0.50).toFixed(2)})`)
+                          : (jour ? "rgba(0,0,0,.08)" : "rgba(255,255,255,.05)"),
+                        color: sel ? (jour ? "#FFF2C8" : ON_GOLD) : encre2,
+                        borderColor: sel ? "transparent"
+                          : jour ? "rgba(0,0,0,.14)" : "rgba(255,255,255,.10)",
+                      }}>
+                      <span className="hero-day-n">{DAY_NAMES[i]}</span>
+                      <span className="hero-day-d">{Number(d.slice(8))}</span>
+                    </button>
+                  );
+                })}
+              </div>
+
+              <div className="hero-actions">
+                <button onClick={togglePreviewMode} className="hero-btn"
+                  title={preview ? "Quitter l'aperçu" : "Simuler le score sans rien enregistrer"}
+                  style={preview ? {background:C.gold, color:ON_GOLD, borderColor:"transparent"} : undefined}>
+                  <Icon name={preview?"x":"sparkles"} size={15}/>
+                  {preview ? "Quitter l'aperçu" : "Aperçu"}
+                </button>
+                {isActive && (
+                  <button onClick={()=>setCloseModal(true)} className="hero-btn">
+                    <Icon name="moon" size={15}/> Clôturer
+                  </button>
+                )}
+              </div>
+
+              {/* Ce qu'a mesuré la montre, en une ligne. Rien ne s'affiche
+                  tant qu'aucune mesure n'est arrivée pour ce jour-là. */}
+              {(() => {
+                const m = (health || {})[viewDay];
+                if (!m || (m.sleepMin == null && m.steps == null)) return null;
+                const mh = m.sleepMin != null ? Math.floor(m.sleepMin/60) : null;
+                const mm = m.sleepMin != null ? m.sleepMin % 60 : null;
+                return (
+                  <div className="hero-watch" style={{color:encre2}}>
+                    <Icon name="activity" size={12}/>
+                    {m.sleepMin != null && <span>{mh} h {String(mm).padStart(2,"0")} dormi</span>}
+                    {m.steps != null && <span>{Math.round(m.steps).toLocaleString("fr-FR")} pas</span>}
+                    {m.restingHr != null && <span>{Math.round(m.restingHr)} bpm</span>}
+                  </div>
+                );
+              })()}
+            </div>
+          </div>
+        );
+      })()}
+
       {preview && (
         <div style={{
-          background:`linear-gradient(135deg, ${C.gold}18, ${C.gold}08)`,
-          border:`1px solid ${C.gold}40`,
-          borderRadius:12,padding:"10px 14px",
+          background:`rgba(${GOLD_RGB},.10)`,
+          border:`1px solid rgba(${GOLD_RGB},.32)`,
+          borderRadius:R.md,padding:"11px 14px",
           display:"flex",alignItems:"center",gap:10,
-          fontSize:12,color:C.gold,fontWeight:600,
         }}>
-          <Icon name="sparkles" size={14}/>
-          <div style={{flex:1,lineHeight:1.4}}>
-            <div style={{fontWeight:700,letterSpacing:0.2,textTransform:"uppercase",fontSize:11}}>Mode aperçu</div>
-            <div style={{color:C.text2,fontWeight:500,fontSize:11,marginTop:2}}>
-              Coche/décoche pour simuler — aucune donnée n'est sauvegardée.
-            </div>
+          <Icon name="sparkles" size={15} color={C.gold}/>
+          <div style={{...T.sub,color:C.text2,lineHeight:1.45}}>
+            <b style={{color:C.gold}}>Mode aperçu.</b> Coche et décoche pour simuler — rien n'est enregistré.
           </div>
         </div>
       )}
-
-      {/* Sleep — Réveil left / Coucher right, stable 2-col grid, Durée row below.
-          Sleep = previous day's bedtime + this day's wakeup. */}
-      <Card style={{padding:16,overflow:"hidden"}}>
-        <div style={{display:"flex",alignItems:"center",justifyContent:"space-between",gap:10,marginBottom:12,minWidth:0}}>
-          <div style={{fontSize:11,fontWeight:700,color:C.text3,letterSpacing:0.8,display:"flex",alignItems:"center",gap:7,textTransform:"uppercase",minWidth:0}}>
-            <div style={{width:24,height:24,borderRadius:7,background:C.green+"14",border:`1px solid ${C.green}26`,display:"flex",alignItems:"center",justifyContent:"center",flexShrink:0}}>
-              <Icon name="moon" size={12} color={C.green}/>
-            </div>
-            <span style={{overflow:"hidden",textOverflow:"ellipsis",whiteSpace:"nowrap"}}>Sommeil</span>
-          </div>
-          {(dayBody.bedTime || dayBody.wakeTime || dayBody.sleep != null || computedSleep != null) && (
-            <button
-              onClick={handleResetSleep}
-              title="Réinitialiser le sommeil"
-              aria-label="Réinitialiser le sommeil"
-              style={{
-                display:"inline-flex",alignItems:"center",gap:5,flexShrink:0,
-                padding:"5px 10px",borderRadius:999,
-                background:"transparent",border:`1px solid ${C.border2}`,
-                color:C.text3,fontSize:11,fontWeight:600,cursor:"pointer",fontFamily:FONT,
-                transition:"all .15s",
-              }}
-              onMouseEnter={e=>{e.currentTarget.style.borderColor=C.red+"50";e.currentTarget.style.color=C.red;}}
-              onMouseLeave={e=>{e.currentTarget.style.borderColor=C.border2;e.currentTarget.style.color=C.text3;}}>
-              <Icon name="rotate" size={12}/> <span className="sleep-reset-label">Réinitialiser</span>
-            </button>
-          )}
-        </div>
-        {/* Times row — always 2 equal columns, no overflow */}
-        <div className="sleep-times">
-          {/* Réveil — LEFT (this morning's wake) */}
-          <div className="sleep-cell">
-            <div style={{fontSize:11,color:C.text4,fontWeight:600,marginBottom:6,display:"flex",alignItems:"center",gap:4,letterSpacing:0.3,textTransform:"uppercase"}}>
-              <Icon name="sunrise" size={11} color={C.gold}/> Réveil
-            </div>
-            <input type="time" value={dayBody.wakeTime||""} onChange={e=>handleSetWake(e.target.value)}
-              style={{background:C.bg2,border:`1px solid ${C.border2}`,borderRadius:10,color:C.text,padding:"10px 12px",fontSize:13,outline:"none",fontFamily:FONT,width:"100%",minWidth:0,fontWeight:600,letterSpacing:-0.2,boxSizing:"border-box"}}/>
-          </div>
-          {/* Coucher — RIGHT (tonight's bedtime → feeds tomorrow's sleep) */}
-          <div className="sleep-cell">
-            <div style={{fontSize:11,color:C.text4,fontWeight:600,marginBottom:6,display:"flex",alignItems:"center",gap:4,letterSpacing:0.3,textTransform:"uppercase"}}>
-              <Icon name="bed" size={11} color={C.green}/> Coucher
-            </div>
-            <input type="time" value={dayBody.bedTime||""} onChange={e=>handleSetBed(e.target.value)}
-              style={{background:C.bg2,border:`1px solid ${C.border2}`,borderRadius:10,color:C.text,padding:"10px 12px",fontSize:13,outline:"none",fontFamily:FONT,width:"100%",minWidth:0,fontWeight:600,letterSpacing:-0.2,boxSizing:"border-box"}}/>
-          </div>
-        </div>
-        {/* Durée row — full width, computed live from previous bedtime + this wake */}
-        <div style={{
-          marginTop:10,
-          background: computedSleep ? `linear-gradient(135deg, ${C.green}12, ${C.green}04)` : C.bg2,
-          border: `1px solid ${computedSleep ? C.green+"30" : C.border2}`,
-          borderRadius:10,padding:"10px 14px",
-          display:"flex",alignItems:"center",justifyContent:"space-between",gap:10,
-          transition:"all .25s",minWidth:0,
-        }}>
-          <div style={{minWidth:0}}>
-            <div style={{fontSize:11,color:C.text4,fontWeight:600,letterSpacing:0.3,textTransform:"uppercase"}}>Durée</div>
-            <div style={{fontSize:22,fontWeight:800,color:computedSleep?C.green:C.text4,letterSpacing:-0.7,lineHeight:1.1,marginTop:2,textShadow:computedSleep?`0 0 16px ${C.green}44`:"none"}}>
-              {computedSleep ? `${computedSleep}h` : "—"}
-            </div>
-            {!computedSleep && !nightBedTime && (
-              <div style={{fontSize:11,color:C.text4,fontWeight:500,marginTop:3}}>
-                Pas de coucher enregistré hier
-              </div>
-            )}
-          </div>
-          {computedSleep != null && (
-            <div style={{
-              fontSize:11,fontWeight:700,letterSpacing:0.4,textTransform:"uppercase",flexShrink:0,
-              color: computedSleep >= 7.5 ? C.green : computedSleep >= 6 ? C.gold : C.red,
-              padding:"3px 8px",borderRadius:999,
-              background: (computedSleep >= 7.5 ? C.green : computedSleep >= 6 ? C.gold : C.red) + "18",
-            }}>
-              {computedSleep >= 7.5 ? "Optimal" : computedSleep >= 6 ? "OK" : "Dette"}
-            </div>
-          )}
-        </div>
-      </Card>
 
       {/* Morning/Evening routines render ONLY as popups (handleSetWake / handleSetBed
           → routineModal). No inline section in Today, by design. */}
@@ -1758,57 +1830,6 @@ function TodayTab({habits,completions,toggle,activeDayKey,setActiveDayKey,score,
       {/* Score stats — hero metric cards. In preview mode these reflect liveSc
           (simulated), not the persisted score. A small "Aperçu" tag identifies
           the simulated values so the user is never confused. */}
-      {/* LE SCORE DU JOUR — l'élément central de l'application.
-          Derrière lui, « l'aurore » : une lueur dont la hauteur et l'intensité
-          suivent le score. Journée pleine, elle monte haut et vire au blanc
-          chaud ; journée creuse, elle reste basse et l'écran redevient noir.
-          C'est la météo du jour, lisible sans lire un chiffre — et elle ne
-          coûte qu'un dégradé, aucun calcul ni aucune image. */}
-      {(() => {
-        const p = Math.max(0, Math.min(1, liveSc.pct / 100));
-        // Le blanc n'apparaît qu'au-dessus de 55 % : en dessous, une journée
-        // moyenne aurait l'air d'une réussite.
-        const white = Math.max(0, (p - 0.55) / 0.45) * 0.30;
-        return (
-          <Card glow={liveSc.nnOk && liveSc.pct >= 60}
-            style={{padding:"30px 16px 22px",textAlign:"center",position:"relative",overflow:"hidden",
-                    border: preview ? `1px dashed ${C.gold}55` : undefined}}>
-            <div className="aura" style={{
-              "--aura-h": `${Math.round(90 + p * 170)}px`,
-              "--aura-a": (0.10 + p * 0.34).toFixed(3),
-              "--aura-white": white.toFixed(3),
-              "--aura-rgb": liveSc.nnOk ? GOLD_RGB : "255,120,80",
-            }}/>
-            <div style={{position:"relative"}}>
-              {preview && <div style={{...T.caption,color:C.gold,marginBottom:6,textTransform:"uppercase"}}>Aperçu</div>}
-              <div style={{
-                fontSize:68,fontWeight:800,lineHeight:.95,letterSpacing:-3.4,
-                color: liveSc.nnOk ? C.text : C.red,
-                ...T.num,
-              }}>
-                {liveSc.pct}<span style={{fontSize:34,fontWeight:700,letterSpacing:-1,opacity:.45}}>%</span>
-              </div>
-              <div style={{...T.caption,color:C.text3,marginTop:12,textTransform:"uppercase"}}>
-                {liveSc.done}/{liveSc.total} aujourd'hui
-              </div>
-              {/* Les non-négociables : la seule chose qui puisse invalider une
-                  journée, donc on la montre juste sous le score. */}
-              <div style={{
-                marginTop:14,display:"inline-flex",alignItems:"center",gap:7,
-                padding:"7px 13px",borderRadius:R.pill,
-                background: liveSc.nnOk ? `rgba(${GOLD_RGB},.12)` : `${C.red}16`,
-                border:`1px solid ${liveSc.nnOk ? `rgba(${GOLD_RGB},.28)` : C.red+"38"}`,
-              }}>
-                <Icon name={liveSc.nnOk?"checkCircle":"alert"} size={13} color={liveSc.nnOk?C.gold:C.red}/>
-                <span style={{...T.foot,color:liveSc.nnOk?C.gold:C.red}}>
-                  Non-négociables {liveSc.nnDone}/{liveSc.nnTotal}
-                </span>
-              </div>
-            </div>
-          </Card>
-        );
-      })()}
-
       {workMin > 0 && (
         <Card style={{padding:12,textAlign:"center"}}>
           <div style={{fontSize:18,fontWeight:700,color:C.gold,letterSpacing:-0.4}}>{fmtMin(workMin)}</div>
@@ -1944,12 +1965,6 @@ function TodayTab({habits,completions,toggle,activeDayKey,setActiveDayKey,score,
       })}
 
       {/* (Evening routine inline section removed — popup only.) */}
-
-      {isActive && (
-        <button onClick={()=>setCloseModal(true)} className="growth-btn" style={{background:`linear-gradient(180deg, ${C.goldL}, ${C.gold} 55%, ${C.goldD})`,color:ON_GOLD,border:"none",borderRadius:R.md,padding:"16px",fontSize:15,fontWeight:700,cursor:"pointer",width:"100%",marginTop:4,fontFamily:FONT,boxShadow:`0 1px 0 rgba(255,255,255,.4) inset, 0 10px 28px -12px rgba(${GOLD_RGB},.5)`,display:"inline-flex",alignItems:"center",justifyContent:"center",gap:8,letterSpacing:-0.2}}>
-          <Icon name="moon" size={15}/> Clôturer ma journée
-        </button>
-      )}
 
       {closeModal && (
         <Modal title="Clôture de journée" onClose={()=>setCloseModal(false)}>
@@ -3667,7 +3682,7 @@ const Scale = ({value, onChange, pos}) => {
   );
 };
 
-function EveningTab({journal, setJournal, body, setBody, activeDayKey, setActiveDayKey,
+function EveningTab({journal, setJournal, body, setBody, activeDayKey, setActiveDayKey, health,
                      score, habits, completions, sportLog}) {
   // On débriefe le JOUR ACTIF, pas la date du calendrier : c'est sur le jour
   // actif que sont cochées les habitudes et enregistré le sommeil. Débriefer
@@ -3763,11 +3778,14 @@ function EveningTab({journal, setJournal, body, setBody, activeDayKey, setActive
       const e = (journal || {})[k];
       const s = score(k);
       const b = (body || {})[k] || {};
-      if (!e?.checkin && !s.total && b.sleep == null) continue;
+      const hm = (health || {})[k] || {};
+      if (!e?.checkin && !s.total && b.sleep == null && hm.sleepMin == null) continue;
       history.push([
         fmtShort(k),
         s.total ? `score ${s.pct}%` : null,
-        b.sleep != null ? `sommeil ${b.sleep}h` : null,
+        b.sleep != null ? `sommeil noté ${b.sleep}h` : null,
+        hm.sleepMin != null ? `sommeil mesuré ${(hm.sleepMin/60).toFixed(1)}h` : null,
+        hm.steps != null ? `${Math.round(hm.steps)} pas` : null,
         e?.checkin ? CHECKIN.filter(c => e.checkin[c.id] != null)
           .map(c => `${c.l.toLowerCase()} ${e.checkin[c.id]}/10`).join(", ") : null,
       ].filter(Boolean).join(" · "));

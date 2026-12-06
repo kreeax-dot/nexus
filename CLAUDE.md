@@ -92,6 +92,30 @@ les ignore :
   gestuelle.
 - `src/App.css` supprimé : c'était le CSS d'exemple de Vite, jamais importé.
 
+## La montre (Fitbit Air → Apple Santé → Growth)
+
+Chemin : la Fitbit Air parle à l'app Google Health, qui recopie dans Apple
+Santé (synchronisation deux sens depuis la version 5.05), et un raccourci iOS
+lit Apple Santé puis appelle `/api/health` une fois par jour.
+
+- **`api/health.js`** reçoit, analyse et écrit. Le raccourci reste bête : il
+  envoie les échantillons bruts, et tout le calcul est côté serveur, dans du
+  code qu'on peut tester. Raccourcis sait lire Santé mais calcule très mal —
+  additionner une nuit (une dizaine d'échantillons : Profond, Paradoxal,
+  Éveillé…) y demanderait une boucle à la main.
+- **Fermé par défaut** : sans `HEALTH_TOKEN` en variable d'environnement
+  Vercel, l'adresse répond 503 et n'écrit rien. Le raccourci envoie le même
+  jeton dans l'en-tête `x-growth-token`.
+- Les données vont dans un **15e document**, `health`, et PAS dans `body` :
+  l'application ne l'écrit jamais, elle ne fait que le lire. C'est ce qui
+  garantit qu'une écriture de l'app (qui réécrit le document entier, sans
+  fusion) ne peut pas effacer une nuit enregistrée par le raccourci.
+- Le brut est conservé à côté du résultat : si l'analyse se trompe, la nuit
+  n'est pas perdue et on peut la rejouer.
+- `HEALTH_DOC` permet d'éprouver la fonction de bout en bout sur un document
+  jetable. `node` + le script de test en scratch écrit dans `health_test`,
+  vérifie, puis supprime — les vraies données ne sont jamais touchées.
+
 ## Déploiement
 
 Le dossier est relié au projet Vercel `nexus` (`vercel link` fait le
@@ -304,6 +328,23 @@ base sans que plus rien ne les lise.
 - **Un style inline bat toujours la feuille.** Le bouton flottant posait
   `display:"flex"` en inline ; le `display:none` de la règle média ne le
   cachait pas. Si un élément refuse de disparaître, chercher l'inline.
+
+- **Le rechargement à chaud ne marche pas sur `src/App.jsx`.** Firebase y est
+  initialisé au niveau du module ; au rechargement Vite, `initializeFirestore`
+  relance et lève, le module n'est pas remplacé, et **la page continue de
+  tourner sur l'ancien code**. On croit alors qu'une correction n'a rien
+  changé alors qu'elle n'a jamais été chargée. Après chaque modification :
+  rechargement COMPLET de la page.
+
+- **ESLint ne détecte pas les variables non définies ici.** `no-undef` n'est
+  pas actif : un `today` oublié passe le lint et casse l'écran à l'exécution.
+  Le vrai contrôle, c'est d'ouvrir la page.
+
+- **La carte Sommeil a quitté l'accueil** (6 décembre 2026). Avec elle sont
+  parties les fonctions qui réglaient réveil et coucher — et qui
+  déclenchaient les fenêtres de routine matin/soir, aujourd'hui
+  inaccessibles. Le modèle de données est intact : tout revient avec la
+  section sommeil alimentée par la montre. Le code est dans l'historique git.
 
 - **Un seul fichier de 4 100 lignes.** Avant d'éditer `src/App.jsx`, repérer
   la section par `grep -n` plutôt que de lire le fichier entier.
