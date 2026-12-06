@@ -78,7 +78,19 @@ function toFs(v) {
 // stades où l'on dort VRAIMENT, et on écarte « Éveillé » et « Au lit » —
 // sinon une nuit agitée passée huit heures au lit en compterait huit.
 
-const AWAKE = /\b(awake|éveill|eveill|in\s?bed|au\s?lit)\b/i;
+// Trois familles de lignes, et il ne faut surtout pas les confondre :
+//
+// • AU_LIT (« In Bed ») n'est pas un stade. C'est l'ENVELOPPE de la nuit, un
+//   seul échantillon qui recouvre tous les autres. L'additionner — même du
+//   côté « éveillé » — double la nuit. On l'écarte entièrement.
+// • EVEILLE (« Awake ») est un vrai stade : du temps passé réveillé au
+//   milieu de la nuit. On le mesure à part, parce que c'est précisément la
+//   différence entre « j'ai dormi sept heures » et « je suis resté sept
+//   heures au lit ».
+// • Tout le reste (Core, Deep, REM) est du sommeil.
+const AU_LIT = /\b(in\s?bed|au\s?lit)\b/i;
+const EVEILLE = /\b(awake|éveill|eveill)\b/i;
+const AWAKE = /\b(awake|éveill|eveill|in\s?bed|au\s?lit)\b/i;  // analyse par horodatages
 
 function parseSleep(raw) {
   if (!raw || typeof raw !== "string") return null;
@@ -112,6 +124,61 @@ function parseSleep(raw) {
     end: last ? last.toISOString() : null,
     samples: matched,
   };
+}
+
+// ─── Sommeil envoyé en DEUX listes parallèles ───────────────────────────────
+// Ce que Raccourcis produit vraiment quand on lui demande le texte d'un
+// échantillon de Santé, c'est le nom du stade et rien d'autre :
+//
+//     Awake / In Bed / Core / Deep / Core / REM / …
+//
+// Ni heure, ni durée. Mesuré sur l'iPhone de Nour le 7 décembre 2026 : 59
+// lignes pour une nuit, et pas un chiffre. L'analyse par horodatages
+// ci-dessus ne pouvait donc rien en tirer.
+//
+// La parade : le raccourci envoie une SECONDE liste, les durées, obtenue en
+// choisissant la propriété « Durée » sur la même variable. Les deux listes
+// ont le même nombre de lignes et le même ordre, donc la ligne i de l'une
+// décrit la ligne i de l'autre. On additionne les durées dont le stade n'est
+// pas « Awake » ou « In Bed » — sinon une nuit agitée passée huit heures au
+// lit en compterait huit.
+
+// « 7 min », « 1 h 5 min », « 32 s », « 1 hr 5 min » : on prend ce qu'on
+// reconnaît, en minutes. Un nombre nu est lu comme des minutes.
+function parseDureeTexte(v) {
+  if (v == null) return null;
+  const t = String(v).toLowerCase();
+  let min = 0, vu = false, m;
+  if ((m = t.match(/(\d+(?:[.,]\d+)?)\s*(?:heures?|hrs?|h)\b/))) { min += parseFloat(m[1].replace(",", ".")) * 60; vu = true; }
+  if ((m = t.match(/(\d+(?:[.,]\d+)?)\s*(?:minutes?|mins?|mn)\b/)))  { min += parseFloat(m[1].replace(",", "."));      vu = true; }
+  if ((m = t.match(/(\d+(?:[.,]\d+)?)\s*(?:secondes?|secs?|s)\b/)))  { min += parseFloat(m[1].replace(",", ".")) / 60; vu = true; }
+  if (!vu) {
+    const n = parseFloat(t.replace(",", "."));
+    if (isFinite(n)) { min = n; vu = true; }
+  }
+  return vu ? min : null;
+}
+
+function parseSleepListes(stagesRaw, dureesRaw) {
+  const lignes = t => String(t || "").split(/\r?\n/).map(x => x.trim()).filter(Boolean);
+  const stades = lignes(stagesRaw), durees = lignes(dureesRaw);
+  if (!stades.length || !durees.length) return null;
+  // Les deux listes doivent se correspondre ligne à ligne. Si elles n'ont pas
+  // la même longueur, on refuse : mieux vaut « pas compris » qu'un chiffre
+  // faux calculé sur un décalage.
+  if (stades.length !== durees.length) return null;
+
+  let minutes = 0, lues = 0, eveil = 0;
+  for (let i = 0; i < stades.length; i++) {
+    if (AU_LIT.test(stades[i])) continue;          // l'enveloppe, pas un stade
+    const d = parseDureeTexte(durees[i]);
+    if (d == null) continue;
+    lues++;
+    if (EVEILLE.test(stades[i])) { eveil += d; continue; }
+    minutes += d;
+  }
+  if (!lues) return null;
+  return { minutes: Math.round(minutes), eveilMin: Math.round(eveil), start: null, end: null, samples: lues };
 }
 
 // Une durée envoyée telle quelle : un nombre de minutes, « 7h12 », « 7:12 »…
@@ -177,7 +244,10 @@ export default async function handler(req, res) {
 
   const day = /^\d{4}-\d{2}-\d{2}$/.test(body.date || "") ? body.date : parisToday();
 
-  const sleep = parseSleep(body.sleepRaw);
+  // Deux lectures possibles, dans l'ordre : les horodatages s'il y en a
+  // (format d'un autre téléphone, ou d'un raccourci amélioré plus tard),
+  // sinon les deux listes parallèles stades + durées.
+  const sleep = parseSleep(body.sleepRaw) || parseSleepListes(body.sleepRaw, body.sleepDur);
   const sleepMin = parseDuration(body.sleepMin) ?? (sleep ? sleep.minutes : null);
 
   const entry = {
@@ -196,6 +266,10 @@ export default async function handler(req, res) {
     // 60 000 laisse de la marge et reste très loin du maximum d'un document
     // Firestore (1 Mo), même avec une année de nuits dans le même document.
     raw: typeof body.sleepRaw === "string" ? body.sleepRaw.slice(0, 60000) : null,
+    rawDur: typeof body.sleepDur === "string" ? body.sleepDur.slice(0, 60000) : null,
+    // Le temps passé éveillé au lit : la montre le mesure, et c'est la
+    // différence entre « j'ai dormi 7 h » et « je suis resté 7 h au lit ».
+    awakeMin: sleep?.eveilMin ?? null,
   };
 
   // Rien de chiffré compris. Deux cas très différents :
@@ -251,6 +325,7 @@ export default async function handler(req, res) {
     const resume = [
       entry.sleepMin != null ? `Sommeil ${h} h ${String(m).padStart(2, "0")}` : null,
       entry.steps != null ? `${Math.round(entry.steps).toLocaleString("fr-FR")} pas` : null,
+      entry.awakeMin ? `${entry.awakeMin} min éveillé` : null,
       entry.restingHr != null ? `${Math.round(entry.restingHr)} bpm au repos` : null,
     ].filter(Boolean).join(" · ");
 
