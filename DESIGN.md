@@ -130,13 +130,34 @@ Champs de saisie à **16 px minimum** : en dessous, iOS zoome à la saisie.
 
   Variables : `--aura-h`, `--aura-a`, `--aura-white`, `--aura-rgb`.
 
+- **`PageHero`** — le même héros, en version sobre, en haut de Tâches,
+  Le soir, Analyse et Moi. Une page qui s'ouvre sur un titre de 22 px aligné
+  à gauche, à côté d'une page qui s'ouvre sur un chiffre centré de 100 px,
+  ne se ressemblent pas : l'application a l'air faite en deux fois. Sans
+  valeur, le titre passe en 30 px centré (`.page-titre`).
 - **La semaine** (`.hero-week`) remplace les flèches de navigation : sept
-  pastilles teintées par le score de leur jour, qui montrent ET qui naviguent.
+  jours **glissants** qui finissent par aujourd'hui, teintés par leur score,
+  qui montrent ET qui naviguent. Pas la semaine du calendrier : elle est à
+  moitié vide le mardi et ne répond pas à la question qu'on se pose en
+  ouvrant l'app — est-ce que je fais mieux que ces derniers jours ?
+- **`.cat-grid`** — les domaines en cases, deux par ligne, repliées par
+  défaut ; la case ouverte prend toute la largeur **à sa place dans la
+  grille**, pour que rien ne saute.
 - **`.seg`** — segmenté iOS : la pastille **glisse**, elle n'apparaît pas.
-- **Barre d'onglets** — des pastilles rondes posées sur le noir. L'onglet
-  actif est **blanc**, jamais or : l'assistant est or, et deux pastilles
-  dorées voisines sont impossibles à distinguer. L'assistant ferme la barre
-  à droite — c'est une action, pas une destination.
+- **Barre d'onglets** — cinq pastilles rondes posées sur le noir. L'onglet
+  actif est **or**. Il a été blanc tant que l'assistant occupait la barre
+  (deux pastilles dorées voisines sont indistinguables) ; l'assistant parti,
+  la raison tombe.
+  Une feuille ouverte fait **descendre la barre hors de l'écran**
+  (`body.feuille-ouverte`) : elle recouvrait les boutons de validation, qui
+  étaient affichés mais inatteignables.
+
+- **Pas de barre en haut.** Elle floutait le contenu qui passait dessous et
+  coupait l'aurore à l'endroit où elle doit être la plus vive. La marge haute
+  de toutes les pages est la variable **`--top`**, encoche comprise ; le
+  héros l'annule par une marge négative pour aller toucher le bord de
+  l'écran. C'est la seule valeur à changer pour régler la respiration du
+  haut.
 
 ---
 

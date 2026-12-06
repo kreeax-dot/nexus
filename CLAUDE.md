@@ -240,7 +240,16 @@ Trois formes, dans l'éditeur de routine :
   par semaine ». Proposée chaque jour tant que l'objectif de la semaine n'est
   pas atteint, puis elle s'efface de la liste.
 
-La semaine va de **dimanche à samedi**, comme `DAY_NAMES` partout ailleurs.
+Une quatrième forme s'ajoute : `dates` + `dates[]` — **des dates saisies à la
+main**, pour les trois jours de jeûne mensuels, qui ne tombent ni le même jour
+de semaine ni la même date d'un mois sur l'autre. Rien n'est calculé, donc
+rien ne peut se tromper ; en contrepartie, la liste est à remplir en début de
+mois (l'éditeur affiche combien de dates restent à venir).
+
+La semaine va de **lundi à dimanche** (`dowMon` ramène le dimanche en septième
+position). Elle allait de dimanche à samedi jusqu'au 7 décembre 2026 : un
+dimanche ouvrait une semaine neuve et remettait à zéro un objectif tenu du
+lundi au samedi.
 
 Deux fonctions, et il ne faut pas les confondre :
 
