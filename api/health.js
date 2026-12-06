@@ -258,12 +258,26 @@ function parisToday() {
 }
 
 export default async function handler(req, res) {
-  // Chaque réponse porte un champ `message` : une phrase en français, prête à
-  // être affichée en notification par le raccourci. C'est le seul champ qu'il
-  // ait à lire, succès comme erreur — sans ça, un échec s'affiche comme une
-  // notification vide et on ne sait pas pourquoi.
-  const dire = (code, message, extra = {}) =>
-    res.status(code).json({ ok: code === 200, message, ...extra });
+  // La réponse est une PHRASE EN FRANÇAIS, en texte brut, pas du JSON.
+  //
+  // Pourquoi : à l'autre bout il y a une notification sur un téléphone, lue
+  // par un humain. En renvoyant du JSON, le raccourci affichait
+  // `{"jour":"2026-12-06","message":"…","details":{…}}` — illisible — et il
+  // fallait lui ajouter une action « Obtenir la valeur du dictionnaire »
+  // juste pour en extraire la phrase. Une action de plus dans une interface
+  // où chaque action est une occasion de se tromper, pour rien : le texte
+  // brut EST déjà la phrase.
+  //
+  // Le détail chiffré n'est pas perdu pour autant : il est écrit dans
+  // Firestore à chaque envoi, et `?format=json` le renvoie tel quel quand on
+  // veut éprouver l'adresse depuis un script.
+  const enJson = /[?&]format=json\b/.test(String(req.url || ""));
+  const dire = (code, message, extra = {}) => {
+    if (enJson) return res.status(code).json({ ok: code === 200, message, ...extra });
+    res.statusCode = code;
+    if (res.setHeader) res.setHeader("Content-Type", "text/plain; charset=utf-8");
+    return res.end(message);
+  };
 
   if (req.method !== "POST") {
     return dire(405, "Cette adresse n'accepte que POST.");
