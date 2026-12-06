@@ -618,6 +618,34 @@ const Modal = ({title,onClose,children,wide=false}) => {
   );
 };
 
+// Le haut de TOUTES les pages, calqué sur l'accueil : la même aurore, le
+// même centrage, la même échelle. Une page qui s'ouvre sur un titre de 22 px
+// aligné à gauche, à côté d'une page qui s'ouvre sur un chiffre de 100 px
+// centré, ne se ressemblent pas — et l'application a l'air faite en deux
+// fois. Ici `force` (0 à 1) règle l'intensité de la lueur : les pages sans
+// score prennent une valeur basse et constante.
+const PageHero = ({titre, valeur, sous, force = 0.22, children}) => (
+  <div className="hero">
+    <div className="hero-aura" style={{
+      "--aura-h": `${Math.round(210 + force * 130)}px`,
+      "--aura-a": (0.09 + force * 0.30).toFixed(3),
+      "--aura-white": "0",
+    }}/>
+    <div className="hero-inner">
+      {valeur != null ? (
+        <>
+          <div className="hero-label" style={{color:C.text3}}>{titre}</div>
+          <div className="hero-score" style={{color:C.text}}>{valeur}</div>
+        </>
+      ) : (
+        <div className="page-titre">{titre}</div>
+      )}
+      {sous && <div className="hero-sub" style={{color:C.text3}}>{sous}</div>}
+      {children}
+    </div>
+  </div>
+);
+
 const Sparkline = ({data,color=C.gold,h=50}) => {
   if (!data||data.length<2) return <div style={{height:h,background:C.bg2,borderRadius:8}}/>;
   const max=Math.max(...data,1),min=Math.min(...data,0),range=max-min||1;
@@ -1351,8 +1379,10 @@ export default function App() {
           background:rgba(0,0,0,.40);border:1px solid rgba(255,255,255,.12);
           backdrop-filter:blur(10px);-webkit-backdrop-filter:blur(10px);
           font-size:12px;font-weight:600;letter-spacing:-.1px;color:#EDEDF0;
-          text-transform:capitalize;
         }
+        /* La majuscule n'est juste que sur une date (« 7 déc. ») ; sur une
+           phrase elle capitalise chaque mot. */
+        .hero-chip-date{text-transform:capitalize}
         .hero-chip-btn{cursor:pointer;font-family:inherit;transition:transform .15s var(--quick)}
         .hero-chip-btn:active{transform:scale(.94)}
 
@@ -1394,10 +1424,39 @@ export default function App() {
           transition:transform .13s var(--quick), background .25s;
         }
         .hero-btn:active{transform:scale(.97)}
+        /* Trois faits, une ligne, sans cadre : le chiffre d'abord, le mot
+           ensuite. Des cartes autour auraient dit trois fois « ceci est une
+           donnée » pour trois nombres qui tiennent sur une ligne. */
+        .analyse-faits{
+          display:grid;grid-template-columns:repeat(3,1fr);gap:10px;margin-top:18px;text-align:center;
+        }
+        .analyse-faits div{display:flex;flex-direction:column;gap:3px;min-width:0}
+        .analyse-faits b{font-size:21px;font-weight:800;letter-spacing:-.5px;color:${C.gold};
+                         font-variant-numeric:tabular-nums;line-height:1}
+        .analyse-faits span{font-size:11px;font-weight:600;color:${C.text3};line-height:1.25}
+        .page-titre{
+          text-align:center;font-size:30px;font-weight:800;letter-spacing:-.03em;
+          line-height:1.1;
+        }
         .hero-watch{
           display:flex;flex-wrap:wrap;justify-content:center;align-items:center;gap:4px 14px;
           margin-top:14px;font-size:12px;font-weight:600;letter-spacing:-.1px;
         }
+
+        /* ── Les domaines en cases ────────────────────────────────────────
+           Deux par ligne. La case ouverte s'étend sur toute la largeur, à sa
+           place dans la grille : rien ne saute, la liste se déplie sur place. */
+        .cat-grid{display:grid;grid-template-columns:1fr 1fr;gap:10px;align-items:start}
+        .cat-case{margin:0}
+        .cat-case.ouverte{grid-column:1 / -1}
+        .cat-tete{display:flex;flex-direction:column;gap:7px;text-align:left}
+        .cat-tete.ouverte{margin-bottom:14}
+        .cat-haut{display:flex;align-items:center;justify-content:space-between}
+        .cat-nom{font-size:12px;font-weight:700;letter-spacing:.7px;text-transform:uppercase;
+                 overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+        .cat-compte{font-size:19px;font-weight:700;letter-spacing:-.5px;font-variant-numeric:tabular-nums;line-height:1}
+        .cat-jauge{height:5px;border-radius:99px;background:${C.border};overflow:hidden;margin-top:2px}
+        @media (min-width:700px){ .cat-grid{grid-template-columns:repeat(3,1fr)} }
 
         /* ── Châssis ──────────────────────────────────────────────────────── */
         .growth-app{
@@ -1588,7 +1647,12 @@ function TodayTab({habits,completions,toggle,activeDayKey,setActiveDayKey,score,
   const [closeModal, setCloseModal] = useState(false);
   const [gratitude, setGratitude] = useState("");
   const [win, setWin] = useState("");
+  // Replié par défaut. Déplié, l'accueil devenait un rouleau de trente lignes
+  // où l'on ne voyait jamais ni le haut ni le bas : la seule question du
+  // matin — où j'en suis, par domaine — demandait de faire défiler. Replié,
+  // chaque domaine est une case ; on ouvre celle qu'on veut traiter.
   const [collapsed, setCollapsed] = useState({});
+  const estReplie = (cat) => collapsed[cat] === undefined ? true : !!collapsed[cat];
   // Routine popup — opened immediately after wake/bed time is set, every time.
   const [routineModal, setRoutineModal] = useState(null); // null | "morning" | "evening"
   // ─── PREVIEW MODE state — defined here, derived values built below once
@@ -1760,7 +1824,7 @@ function TodayTab({habits,completions,toggle,activeDayKey,setActiveDayKey,score,
 
             <div className="hero-inner">
               <div className="hero-top">
-                <span className="hero-chip">{fmtShort(viewDay)}</span>
+                <span className="hero-chip hero-chip-date">{fmtShort(viewDay)}</span>
                 {!isActive && (
                   <button onClick={()=>setViewDay(activeDayKey)} className="hero-chip hero-chip-btn"
                     title="Revenir au jour actif">
@@ -1932,29 +1996,36 @@ function TodayTab({habits,completions,toggle,activeDayKey,setActiveDayKey,score,
       {/* Habit categories — premium collapsible sections. In preview mode the
           checkboxes use effectiveComp (overlay) and clicks route to
           togglePreviewHabit so they never touch the persisted completions. */}
+      {/* Les domaines en CASES, deux par ligne. Celui qu'on ouvre prend
+          toute la largeur et pousse les autres en dessous : on garde la vue
+          d'ensemble et on travaille dans un seul endroit à la fois. */}
+      <div className="cat-grid">
       {Object.entries(byCategory).map(([cat,hs])=>{
         const c = CATS[cat]||{color:C.text3,icon:"check"};
         const doneCount = hs.filter(h=>effectiveComp[h.id]).length;
-        const isCollapsed = !!collapsed[cat];
+        const isCollapsed = estReplie(cat);
         const pct = hs.length ? Math.round((doneCount/hs.length)*100) : 0;
         return (
-          <Card key={cat} style={{padding:16,overflow:"hidden"}}>
-            <button onClick={()=>toggleCat(cat)} style={{display:"flex",justifyContent:"space-between",alignItems:"center",width:"100%",background:"none",border:"none",padding:0,cursor:"pointer",color:C.text,fontFamily:FONT,marginBottom:isCollapsed?0:14}}>
-              <div style={{display:"flex",alignItems:"center",gap:11,minWidth:0}}>
+          <Card key={cat} className={isCollapsed?"cat-case":"cat-case ouverte"} style={{padding:14,overflow:"hidden"}}>
+            <button onClick={()=>toggleCat(cat)} className={`cat-tete${isCollapsed?"":" ouverte"}`}
+              aria-expanded={!isCollapsed}
+              style={{background:"none",border:"none",padding:0,cursor:"pointer",color:C.text,fontFamily:FONT,width:"100%"}}>
+              <div className="cat-haut">
                 <div style={{width:30,height:30,borderRadius:9,display:"flex",alignItems:"center",justifyContent:"center",background:c.color+"14",border:`1px solid ${c.color}26`,flexShrink:0}}>
                   <Icon name={c.icon} size={15} color={c.color}/>
                 </div>
-                <div style={{display:"flex",flexDirection:"column",gap:2,minWidth:0}}>
-                  <span style={{fontSize:12,fontWeight:700,color:c.color,letterSpacing:0.7,textTransform:"uppercase"}}>{cat}</span>
-                  <span style={{fontSize:11,color:C.text3,fontWeight:500}}>{doneCount}/{hs.length} · {pct}%</span>
-                </div>
+                {/* Le chevron ne s'affiche qu'une fois la case ouverte : sur une
+                    grille de cases, six chevrons répètent ce que la grille dit
+                    déjà — qu'on peut cliquer. */}
+                {!isCollapsed && <Icon name="chevD" size={14} color={C.text3}/>}
               </div>
-              <div style={{display:"flex",alignItems:"center",gap:10}}>
-                {/* mini progress ring */}
-                <div style={{width:40,height:6,borderRadius:99,background:C.border,overflow:"hidden"}}>
-                  <div style={{width:`${pct}%`,height:"100%",background:c.color,transition:"width .5s cubic-bezier(.2,.8,.2,1)",boxShadow:`0 0 8px ${c.color}66`}}/>
-                </div>
-                <Icon name="chevD" size={14} color={C.text3} style={{transform:isCollapsed?"rotate(-90deg)":"none",transition:"transform .25s cubic-bezier(.2,.8,.2,1)"}}/>
+              <div className="cat-nom" style={{color:c.color}}>{cat}</div>
+              <div className="cat-compte">
+                <b style={{color:doneCount===hs.length?c.color:C.text2,fontWeight:700}}>{doneCount}</b>
+                <span style={{color:C.text4}}>/{hs.length}</span>
+              </div>
+              <div className="cat-jauge">
+                <div style={{width:`${pct}%`,height:"100%",background:c.color,borderRadius:99,transition:"width .5s var(--spring)",boxShadow:`0 0 8px ${c.color}66`}}/>
               </div>
             </button>
             {!isCollapsed && (
@@ -2008,6 +2079,7 @@ function TodayTab({habits,completions,toggle,activeDayKey,setActiveDayKey,score,
           </Card>
         );
       })}
+      </div>
 
       {/* (Evening routine inline section removed — popup only.) */}
 
@@ -2221,12 +2293,9 @@ function TasksTab({tasks,setTasks,projects,setProjects}) {
 
   return (
     <div style={{display:"flex",flexDirection:"column",gap:14,animation:"fadeIn .3s"}}>
-      <div style={{display:"flex",justifyContent:"space-between",alignItems:"center",gap:10,flexWrap:"wrap"}}>
-        <div>
-          <div style={{fontWeight:700,fontSize:22,lineHeight:1,letterSpacing:-0.5}}>Tâches</div>
-          <div style={{fontSize:12,color:C.text3,marginTop:4}}>{active.length} actives · {done.length} terminées</div>
-        </div>
-        <div style={{display:"flex",gap:8}}>
+      <PageHero titre="Tâches"
+        sous={`${active.length} active${active.length>1?"s":""} · ${done.length} terminée${done.length>1?"s":""}`}>
+        <div className="hero-actions" style={{flexWrap:"wrap"}}>
           <Btn onClick={()=>{setD(empty);setEditTask(null);setForm("new");}} style={{padding:"8px 14px"}}><Icon name="plus" size={14}/> Tâche</Btn>
           <Btn onClick={()=>setProjectForm(true)} variant="ghost" style={{padding:"8px 14px"}}><Icon name="plus" size={14}/> Projet</Btn>
           {taskDict.supported && (
@@ -2238,7 +2307,7 @@ function TasksTab({tasks,setTasks,projects,setProjects}) {
             </Btn>
           )}
         </div>
-      </div>
+      </PageHero>
 
       {taskDict.recording && (
         <Card style={{padding:"12px 14px",borderColor:`${C.red}44`}}>
@@ -2572,7 +2641,10 @@ function AnalyseTab({habits, completions, body, workSess, score, habitRateRange,
 
   const monthName = curMonth.toLocaleDateString("fr-FR",{month:"long",year:"numeric"});
   const prevMonthName = prevMonth.toLocaleDateString("fr-FR",{month:"long",year:"numeric"});
-  const firstDow = new Date(curY, curM, 1).getDay();
+  // Lundi en première colonne, comme le reste de l'app depuis que la semaine
+  // va de lundi à dimanche. getDay() rend 0 pour dimanche : on le décale.
+  const firstDow = (new Date(curY, curM, 1).getDay() + 6) % 7;
+  const ORDRE_SEMAINE = [1, 2, 3, 4, 5, 6, 0];
 
   // ─── Period aggregates (all sections derive from these) ─────────
   const stats     = useMemo(()=> computePeriodStats(periodDays, score, body, workSess), [periodDays, score, body, workSess]);
@@ -2668,87 +2740,66 @@ function AnalyseTab({habits, completions, body, workSess, score, habitRateRange,
       .slice(0, 5)
   , [habitRates]);
 
-  const periodLabel = isCurrentMonth ? "Ce mois (en cours)" : "Mois complet";
 
   return (
     <div style={{display:"flex",flexDirection:"column",gap:14,animation:"fadeIn .3s"}}>
-      {/* Header + month nav + compare toggle */}
-      <div style={{display:"flex",justifyContent:"space-between",alignItems:"flex-start",gap:10,flexWrap:"wrap"}}>
-        <div>
-          <div style={{...T.title}}>Analyse</div>
-          <div style={{fontSize:12,color:C.text3,marginTop:4,textTransform:"capitalize"}}>
-            {monthName} · {periodLabel} · {periodDays.length}j
-          </div>
+      {/* Le haut d'Analyse est le héros de l'accueil, appliqué au mois :
+          même aurore, même centrage, même chiffre géant. Avant, la page
+          s'ouvrait sur un titre, une rangée de quatre boutons et une carte —
+          trois objets pour dire une seule chose. */}
+      <PageHero
+        titre={monthName}
+        valeur={<>{stats.avg}<span className="hero-pct">%</span></>}
+        force={Math.max(0, Math.min(1, stats.avg / 100))}
+        sous={(() => {
+          // « Pas de données précédentes » uniquement si le mois d'avant est
+          // VRAIMENT vide. Les anciens contrôles regardaient les scores
+          // calculés et rataient les mois où tout était coché à faux ; on
+          // regarde donc les objets stockés eux-mêmes.
+          const cutoff = profile?.dataStartDate || "";
+          const hasPrev = prevPeriodDays.some(dk => {
+            if (cutoff && dk < cutoff) return false;
+            const c = completions[dk];
+            if (c && Object.keys(c).length > 0) return true;
+            const b = body[dk];
+            if (b && Object.keys(b).length > 0) return true;
+            if ((workSess||[]).some(s => s.date === dk)) return true;
+            return false;
+          });
+          if (!hasPrev) return `${periodDays.length} jour${periodDays.length>1?"s":""} · rien avant pour comparer`;
+          const sign = diff > 0 ? "+" : diff < 0 ? "−" : "±";
+          return `${periodDays.length} jour${periodDays.length>1?"s":""} · ${sign}${Math.abs(diff)} points vs ${prevMonthName}`;
+        })()}>
+
+        <div className="analyse-faits">
+          <div><b>{stats.perfectDays}</b><span>jours parfaits</span></div>
+          <div><b>{stats.best?.pct||0}%</b><span>meilleur jour</span></div>
+          <div><b>{stats.scores.filter(x=>x.pct>=70).length}</b><span>jours au-dessus de 70%</span></div>
         </div>
-        <div style={{display:"flex",gap:6,alignItems:"center",flexWrap:"wrap"}}>
-          <button onClick={()=>setMonthOffset(o=>o-1)} title="Mois précédent" style={{...navArrow,width:32,height:32}}><Icon name="chevL" size={15}/></button>
-          <button onClick={()=>setMonthOffset(0)} disabled={monthOffset===0} style={{...navArrow,width:"auto",height:32,padding:"0 12px",fontSize:12,fontWeight:600,opacity:monthOffset===0?0.4:1}}>Actuel</button>
-          <button onClick={()=>setMonthOffset(o=>Math.min(0,o+1))} disabled={!canGoForward} title="Mois suivant" style={{...navArrow,width:32,height:32,opacity:canGoForward?1:0.4}}><Icon name="chevR" size={15}/></button>
-          <button onClick={()=>setCompare(c=>!c)} style={{
-            padding:"0 14px",height:32,borderRadius:20,
-            border:`1px solid ${compare?C.gold:C.border2}`,
-            background: compare ? C.gold+"18" : "transparent",
-            color: compare ? C.gold : C.text3,
-            fontSize:12,fontWeight:600,cursor:"pointer",fontFamily:FONT,
-            display:"inline-flex",alignItems:"center",gap:6
-          }}>
-            <Icon name={compare?"trendUp":"bar"} size={12}/> Comparer
+
+        <div style={{marginTop:16}}>
+          <Sparkline data={stats.scores.map(s=>s.pct)} color={C.gold} h={54}/>
+        </div>
+
+        <div className="hero-actions">
+          <button onClick={()=>setMonthOffset(o=>o-1)} className="hero-btn" title="Mois précédent" style={{flex:"0 0 52px"}}>
+            <Icon name="chevL" size={15}/>
+          </button>
+          <button onClick={()=>setMonthOffset(0)} disabled={monthOffset===0} className="hero-btn"
+            style={{opacity:monthOffset===0?.45:1}}>Mois en cours</button>
+          <button onClick={()=>setMonthOffset(o=>Math.min(0,o+1))} disabled={!canGoForward} className="hero-btn"
+            title="Mois suivant" style={{flex:"0 0 52px",opacity:canGoForward?1:.45}}>
+            <Icon name="chevR" size={15}/>
           </button>
         </div>
-      </div>
 
-      {/* Hero: avg score + highlights + sparkline */}
-      <Card glow style={{background:`linear-gradient(135deg, ${C.card}, ${C.card2})`}}>
-        <div style={{display:"flex",justifyContent:"space-between",alignItems:"flex-start",marginBottom:14,gap:14,flexWrap:"wrap"}}>
-          <div>
-            <div style={{fontSize:11,color:C.text3,fontWeight:600,letterSpacing:0.8,marginBottom:4}}>SCORE MOYEN</div>
-            <div style={{fontSize:54,fontWeight:800,color:stats.avg>=80?C.green:stats.avg>=60?C.gold:C.red,lineHeight:1,letterSpacing:-2}}>{stats.avg}%</div>
-            {/* Month-over-month delta. We render "Pas de données précédentes"
-                ONLY when the previous month is completely empty — no record at
-                all in completions, body, OR workSess. The previous broken
-                checks (`some s.total > 0` / `Object.values(some truthy)`) hid
-                real data because:
-                  • completion maps with all-false values were treated as empty
-                  • habits created this month produced 0 applicable prev days
-                The new check looks at raw stored objects: a non-empty entry on
-                ANY prev period day = there is data → render the signed delta. */}
-            {(() => {
-              const cutoff = profile?.dataStartDate || "";
-              const hasPrev = prevPeriodDays.some(dk => {
-                if (cutoff && dk < cutoff) return false;
-                const c = completions[dk];
-                if (c && Object.keys(c).length > 0) return true;
-                const b = body[dk];
-                if (b && Object.keys(b).length > 0) return true;
-                if ((workSess||[]).some(s => s.date === dk)) return true;
-                return false;
-              });
-              if (!hasPrev) {
-                return (
-                  <div style={{fontSize:11,color:C.text4,fontWeight:500,marginTop:6,letterSpacing:-0.1}}>
-                    Pas de données précédentes
-                  </div>
-                );
-              }
-              const sign = diff > 0 ? "+" : diff < 0 ? "−" : "±";
-              const col  = diff > 0 ? C.green : diff < 0 ? C.red : C.text3;
-              const icon = diff > 0 ? "trendUp" : diff < 0 ? "trendDown" : "bar";
-              return (
-                <div style={{fontSize:12,color:col,fontWeight:700,marginTop:6,display:"inline-flex",alignItems:"center",gap:4}}>
-                  <Icon name={icon} size={12}/> {sign}{Math.abs(diff)}% vs {prevMonthName}
-                </div>
-              );
-            })()}
-          </div>
-          <div style={{textAlign:"right"}}>
-            <div style={{fontSize:22,fontWeight:800,color:C.gold,letterSpacing:-0.5}}>{stats.perfectDays}</div>
-            <div style={{fontSize:11,color:C.text4,fontWeight:500}}>jours parfaits</div>
-            <div style={{fontSize:22,fontWeight:800,color:C.green,marginTop:8,letterSpacing:-0.5}}>{stats.best?.pct||0}%</div>
-            <div style={{fontSize:11,color:C.text4,fontWeight:500}}>meilleur jour</div>
-          </div>
+        <div style={{display:"flex",justifyContent:"center",marginTop:10}}>
+          <button onClick={()=>setCompare(c=>!c)} className="hero-chip hero-chip-btn"
+            style={compare?{background:C.gold,color:ON_GOLD,borderColor:"transparent"}:undefined}>
+            <Icon name={compare?"trendUp":"bar"} size={12}/> {compare?"Masquer la comparaison":"Comparer au mois d'avant"}
+          </button>
         </div>
-        <Sparkline data={stats.scores.map(s=>s.pct)} color={stats.avg>=70?C.green:C.gold} h={60}/>
-      </Card>
+      </PageHero>
 
       {/* Compare block */}
       {compare && (
@@ -2854,7 +2905,7 @@ function AnalyseTab({habits, completions, body, workSess, score, habitRateRange,
           </div>
         </div>
         <div style={{display:"grid",gridTemplateColumns:"repeat(7, 1fr)",gap:4,marginBottom:8}}>
-          {DAY_NAMES.map((d,i)=><div key={i} style={{fontSize:11,color:C.text4,textAlign:"center",fontWeight:600,padding:"3px 0"}}>{d}</div>)}
+          {ORDRE_SEMAINE.map(i=><div key={i} style={{fontSize:11,color:C.text4,textAlign:"center",fontWeight:600,padding:"3px 0"}}>{DAY_NAMES[i]}</div>)}
           {Array.from({length:firstDow}).map((_,i)=><div key={"e"+i}/>)}
           {fullMonthDays.map(dk=>{
             const s = score(dk);
@@ -3953,18 +4004,13 @@ function EveningTab({journal, setJournal, body, setBody, activeDayKey, setActive
 
   return (
     <div style={{display:"flex",flexDirection:"column",gap:14,animation:"fadeIn .3s"}}>
-      <div style={{display:"flex",justifyContent:"space-between",alignItems:"flex-end",gap:10}}>
-        <div>
-          {/* Pas de date ici : c'est toujours le jour actif, celui que
-              l'accueil affiche déjà en grand. La répéter n'apprend rien. Le
-              seul cas où elle compte — le jour actif a pris du retard — est
-              déjà traité par le bandeau juste en dessous. */}
-          <div style={{fontWeight:700,fontSize:22,lineHeight:1,letterSpacing:-0.5}}>Le soir</div>
-        </div>
-        <div style={{fontSize:11,color:dirty?C.gold:C.text4,fontWeight:600,whiteSpace:"nowrap"}}>
-          {dirty ? "…" : (saved0.at || Object.keys(marks).length || text) ? "enregistré" : ""}
-        </div>
-      </div>
+      {/* Pas de date : c'est toujours le jour actif, celui que l'accueil
+          affiche déjà en grand. La répéter n'apprend rien. Le seul cas où
+          elle compte — le jour actif a pris du retard — est déjà traité par
+          le bandeau juste en dessous. */}
+      <PageHero titre="Le soir"
+        sous={dirty ? "enregistrement…"
+          : (saved0.at || Object.keys(marks).length || text) ? "enregistré" : "rien de noté pour l'instant"}/>
 
       {/* Le jour actif n'avance que lorsqu'on clôt une journée. S'il a pris du
           retard, tout ce qu'on note ici est rangé à la mauvaise date — et
@@ -4208,10 +4254,7 @@ function MeHub({setSection, habits, goals, profile, workSess, notes, finance}) {
   ];
   return (
     <div style={{display:"flex",flexDirection:"column",gap:14,animation:"fadeIn .3s"}}>
-      <div>
-        <div style={{fontWeight:700,fontSize:22,lineHeight:1,letterSpacing:-0.5}}>Moi</div>
-        <div style={{fontSize:12,color:C.text3,marginTop:4}}>Configure tes routines, objectifs et profil</div>
-      </div>
+      <PageHero titre="Moi" sous="Routines, objectifs et profil"/>
       <div style={{display:"grid",gridTemplateColumns:"repeat(auto-fit, minmax(180px, 1fr))",gap:10}}>
         {cards.map(c=>(
           <button key={c.id} onClick={()=>setSection(c.id)} style={{
