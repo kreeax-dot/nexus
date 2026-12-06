@@ -395,11 +395,14 @@ const isActiveOn = (h, dk) => {
 // et les laisser en quotidien l'est aussi (quatre jours comptés comme ratés
 // alors que l'objectif est tenu). On raisonne donc par semaine.
 //
-// La semaine va de DIMANCHE à SAMEDI, comme partout ailleurs dans l'app
-// (DAY_NAMES commence par « D »).
-const weekStartOf = (dk) => addDays(dk, -parseDate(dk).getDay());
+// La semaine va de LUNDI à DIMANCHE. getDay() renvoie 0 pour dimanche : on
+// le ramène en septième position avant de reculer jusqu'au lundi. Sans cette
+// conversion, un dimanche ouvrirait une semaine neuve et un objectif tenu du
+// lundi au samedi repasserait à zéro la veille au soir.
+const dowMon      = (dk) => (parseDate(dk).getDay() + 6) % 7;   // 0 = lundi
+const weekStartOf = (dk) => addDays(dk, -dowMon(dk));
 const weekDaysOf  = (dk) => { const st = weekStartOf(dk); return Array.from({length:7},(_,i)=>addDays(st,i)); };
-const daysLeftIn  = (dk) => 7 - parseDate(dk).getDay();   // dk inclus
+const daysLeftIn  = (dk) => 7 - dowMon(dk);   // dk inclus
 const quotaTarget = (h)  => Math.max(1, Number(h.target) || 1);
 
 // Fois cochées dans la semaine de dk. On compte la semaine ENTIÈRE, pas
@@ -434,6 +437,12 @@ const isApplicable = (h, dk, comps) => {
     if ((comps?.[dk] || {})[h.id]) return true;              // déjà faite : reste visible
     return quotaDoneIn(h, dk, comps) < quotaTarget(h);
   }
+  // Des dates fixées à la main, mois par mois : les trois jours blancs du
+  // calendrier lunaire ne tombent pas le même jour de semaine ni la même
+  // date d'un mois sur l'autre. Ni « quotidien » ni « des jours précis » ne
+  // savent dire ça ; une liste de dates, si — et elle reste juste pour
+  // toujours, puisque rien n'est calculé.
+  if (h.freq === "dates") return (h.dates || []).includes(dk);
   const dow = parseDate(dk).getDay();
   return h.freq === "daily" || (h.freq === "specific" && (h.days || []).includes(dow));
 };
@@ -563,12 +572,36 @@ const IconBtn = ({name,onClick,title,color=C.text3,size=16,style={}}) => (
   </button>
 );
 
-const Modal = ({title,onClose,children,wide=false}) => (
+// Combien de feuilles sont ouvertes. Un simple booléen ne suffit pas : si
+// une feuille en ouvre une seconde, la fermeture de la première rendrait le
+// menu alors que l'autre est encore là.
+let feuillesOuvertes = 0;
+
+const Modal = ({title,onClose,children,wide=false}) => {
+  // Le menu du bas passait AU-DESSUS des boutons d'une feuille : « Confirmer »,
+  // « Enregistrer » et « Annuler » étaient affichés, mais le doigt tombait sur
+  // une pastille de navigation. Plutôt que de décaler chaque feuille d'une
+  // hauteur de menu — ce qui en remonterait certaines sous l'encoche — on
+  // efface le menu : dans une feuille on n'en a pas besoin, et il redescend
+  // tout seul à la fermeture.
+  useEffect(() => {
+    feuillesOuvertes++;
+    document.body.classList.add("feuille-ouverte");
+    return () => {
+      feuillesOuvertes = Math.max(0, feuillesOuvertes - 1);
+      if (!feuillesOuvertes) document.body.classList.remove("feuille-ouverte");
+    };
+  }, []);
+
+  return (
   <div style={{position:"fixed",inset:0,background:"rgba(2,4,8,0.74)",backdropFilter:"blur(10px)",WebkitBackdropFilter:"blur(10px)",zIndex:500,display:"flex",alignItems:"flex-end",justifyContent:"center",animation:"fadeIn .18s ease-out"}} onClick={onClose}>
     <div style={{
       background:C.card,
       borderRadius:"24px 24px 0 0",
-      padding:24,width:"100%",maxWidth:wide?780:640,maxHeight:"92vh",overflowY:"auto",
+      // La marge basse inclut la zone du geste d'accueil : le menu s'étant
+      // effacé, plus rien n'écarte le dernier bouton du bord de l'écran.
+      padding:"24px 24px calc(24px + env(safe-area-inset-bottom,0px))",
+      width:"100%",maxWidth:wide?780:640,maxHeight:"92vh",overflowY:"auto",
       border:`1px solid ${C.border2}`,borderBottom:"none",fontFamily:FONT,
       backdropFilter:"blur(20px)",WebkitBackdropFilter:"blur(20px)",
       boxShadow:"0 -24px 80px -20px rgba(0,0,0,0.7)",
@@ -582,7 +615,8 @@ const Modal = ({title,onClose,children,wide=false}) => (
       {children}
     </div>
   </div>
-);
+  );
+};
 
 const Sparkline = ({data,color=C.gold,h=50}) => {
   if (!data||data.length<2) return <div style={{height:h,background:C.bg2,borderRadius:8}}/>;
@@ -981,16 +1015,11 @@ export default function App() {
       </aside>
 
       <div className="growth-column">
-        <header className="growth-header">
-          <div style={{display:"flex",alignItems:"center",gap:10}}>
-            <Logo size={28}/>
-            <div style={{fontWeight:800,fontSize:17,letterSpacing:-0.5}}>Growth</div>
-          </div>
-          <div style={{textAlign:"right"}}>
-            <div style={{fontSize:24,fontWeight:800,color:todayScore.nnOk?C.green:C.red,lineHeight:1,letterSpacing:-0.6,textShadow:todayScore.nnOk?`0 0 16px ${C.green}44`:"none"}}>{todayScore.pct}%</div>
-            <div style={{fontSize:11,color:C.text4,marginTop:3,fontWeight:500,letterSpacing:0.3}}>{todayScore.done}/{todayScore.total} aujourd'hui</div>
-          </div>
-        </header>
+        {/* Plus de barre en haut. Elle floutait le contenu qui passait
+            dessous et coupait l'aurore en deux à l'endroit exact où elle
+            doit être la plus vive. Le nom et le score qu'elle portait sont
+            déjà dans le héros, en plus grand : la barre ne disait rien de
+            neuf et coûtait une bande de vingt pixels sur chaque page. */}
 
         <main className="growth-main">
           {/* Connection banner — adapts to the actual error state.
@@ -1054,12 +1083,10 @@ export default function App() {
                 </button>
               </Fragment>
             ))}
-            {/* L'assistant ferme la barre, à droite : c'est une action, pas
-                une destination, et le pouce y arrive naturellement. */}
-            <button onClick={()=>setAgentOpen(true)} className="growth-bottom-tab ai"
-              aria-label="Ouvrir l'assistant" title="Assistant">
-              <span className="growth-bottom-tab-icon"><Icon name="sparkles" size={21}/></span>
-            </button>
+            {/* L'assistant a quitté la barre : tant qu'il ne sait que
+                répondre, il n'a pas sa place à côté de cinq destinations.
+                Il reste joignable depuis le bouton flottant sur grand écran,
+                et l'or qu'il occupait revient à l'onglet actif. */}
           </div>
         </nav>
       </div>
@@ -1282,10 +1309,11 @@ export default function App() {
            ces marges doivent changer avec lui. */
         .hero{
           position:relative; isolation:isolate; overflow:hidden;
-          margin:-20px -16px 0; padding:12px 18px 22px;
+          margin:calc(-1 * var(--top)) -16px 0;
+          padding:calc(var(--top) + 8px) 18px 22px;
         }
-        @media (min-width:520px){ .hero{margin:-24px -22px 0; padding:14px 24px 24px} }
-        @media (min-width:980px){ .hero{margin:-28px -32px 0; padding:20px 32px 28px} }
+        @media (min-width:520px){ .hero{margin:calc(-1 * var(--top)) -22px 0; padding:calc(var(--top) + 10px) 24px 24px} }
+        @media (min-width:980px){ .hero{margin:calc(-1 * var(--top)) -32px 0; padding:calc(var(--top) + 10px) 32px 28px} }
 
         /* L'aurore : deux lueurs superposées — l'or d'abord, le blanc par
            dessus, qui n'arrive qu'aux scores élevés. Posée derrière le
@@ -1372,7 +1400,12 @@ export default function App() {
         }
 
         /* ── Châssis ──────────────────────────────────────────────────────── */
-        .growth-app{min-height:100vh;background:transparent;color:${C.text};font-family:${FONT};display:flex;letter-spacing:-0.1px}
+        .growth-app{
+          min-height:100vh;background:transparent;color:${C.text};font-family:${FONT};
+          display:flex;letter-spacing:-0.1px;
+          --top:calc(env(safe-area-inset-top,0px) + 14px);
+        }
+        @media (min-width:980px){.growth-app{--top:28px}}
         .growth-side{
           display:none;width:224px;flex-direction:column;padding:18px 12px;
           border-right:1px solid ${C.border};
@@ -1391,23 +1424,22 @@ export default function App() {
         .growth-side-tab:hover{background:${C.border}!important}
         .growth-side-tab:active{transform:scale(.98)}
         .growth-column{flex:1;display:flex;flex-direction:column;min-width:0;max-width:100%}
-        .growth-header{
-          padding:14px 18px 12px;
-          display:flex;align-items:center;justify-content:space-between;
-          position:sticky;top:0;z-index:100;
-          background:rgba(8,8,10,0.66);
-          backdrop-filter:saturate(180%) blur(22px);
-          -webkit-backdrop-filter:saturate(180%) blur(22px);
-          border-bottom:1px solid ${C.border};
+        /* --top : la marge haute de toutes les pages, encoche comprise. Le
+           héros l'annule par une marge négative pour aller toucher le bord
+           de l'écran ; c'est la SEULE valeur à changer si la respiration du
+           haut doit bouger. */
+        .growth-main{
+          flex:1;padding:var(--top) 16px 104px;overflow-y:auto;
+          max-width:920px;width:100%;margin:0 auto;-webkit-overflow-scrolling:touch;
         }
-        .growth-main{flex:1;padding:20px 16px 104px;overflow-y:auto;max-width:920px;width:100%;margin:0 auto;-webkit-overflow-scrolling:touch}
-        @media (min-width:520px){.growth-main{padding:24px 22px 104px}}
+        @media (min-width:520px){.growth-main{padding:var(--top) 22px 104px}}
 
         /* ── Barre d'onglets : des boutons ronds posés sur le noir ────────── */
         .growth-bottom{
           position:fixed;left:0;right:0;bottom:0;z-index:100;
           padding:10px 12px calc(10px + env(safe-area-inset-bottom,0px));
           pointer-events:none;
+          transition:transform .34s var(--spring), opacity .2s linear;
           /* Un voile noir sous la barre : le contenu s'y éteint au lieu de
              passer derrière les boutons. */
           background:linear-gradient(180deg, transparent, rgba(8,8,10,.82) 55%, ${C.bg});
@@ -1431,42 +1463,35 @@ export default function App() {
         }
         .growth-bottom-tab-icon{display:inline-flex;align-items:center;justify-content:center}
 
-        /* L'onglet actif s'éclaircit ; il ne passe PAS à l'or. L'or est la
-           couleur de l'assistant, juste à côté : deux pastilles dorées
-           voisines deviennent impossibles à distinguer. */
+        /* L'onglet actif passe à l'or. C'était le blanc tant que l'assistant
+           occupait la barre — deux pastilles dorées côte à côte étaient
+           impossibles à distinguer. L'assistant parti, la raison tombe, et
+           l'or redevient ce qu'il est partout ailleurs : « tu es ici ». */
         .growth-bottom-tab.on{
-          color:${C.bg};
-          background:linear-gradient(180deg, #FFFFFF, #D8D8DC);
-          border-color:rgba(255,255,255,.6);
-          box-shadow:0 8px 22px -12px rgba(255,255,255,.5), 0 10px 26px -14px rgba(0,0,0,.9);
-        }
-        .growth-bottom-tab:active{transform:scale(.9)}
-        /* L'assistant : le seul bouton or quand aucun onglet ne l'est, un peu
-           plus grand que les autres, et il n'affiche pas d'étiquette. */
-        .growth-bottom-tab.ai{
-          width:60px;height:60px;
-          color:${"#1A1300"};
+          color:${ON_GOLD};
           background:linear-gradient(180deg, ${C.goldL}, ${C.gold} 55%, ${C.goldD});
           border-color:rgba(${GOLD_RGB},.5);
-          box-shadow:0 0 30px -4px rgba(${GOLD_RGB},.6), 0 10px 26px -14px rgba(0,0,0,.9), 0 1px 0 rgba(255,255,255,.45) inset;
+          box-shadow:0 0 30px -6px rgba(${GOLD_RGB},.55), 0 10px 26px -14px rgba(0,0,0,.9), 0 1px 0 rgba(255,255,255,.45) inset;
         }
-        /* Six pastilles, plus les marges, doivent tenir dans la largeur d'un
-           iPhone : 6×52 + 5×5 + 2×12 = 361 px. On ne peut pas en ajouter une
-           septième sans revoir la barre. */
-        .growth-bottom-inner{gap:5px}
-        .growth-bottom-tab{width:52px;height:52px}
-        .growth-bottom-tab.ai{width:58px;height:58px}
+        .growth-bottom-tab:active{transform:scale(.9)}
+        /* Cinq pastilles dans la largeur d'un iPhone : 5×58 + 4×8 + 2×12 = 346 px. */
+        .growth-bottom-inner{gap:8px}
+        .growth-bottom-tab{width:58px;height:58px}
         @media (max-width:360px){
-          .growth-bottom-tab{width:47px;height:47px}
-          .growth-bottom-tab.ai{width:52px;height:52px}
-          .growth-bottom-inner{gap:3px}
+          .growth-bottom-tab{width:52px;height:52px}
+          .growth-bottom-inner{gap:6px}
+        }
+
+        /* Une feuille est ouverte : le menu descend hors de l'écran. Il
+           recouvrait les boutons de validation, qui devenaient inatteignables. */
+        body.feuille-ouverte .growth-bottom{
+          transform:translateY(130%);opacity:0;pointer-events:none;
         }
 
         @media (min-width: 980px) {
           .growth-side{display:flex}
-          .growth-header{display:none}
           .growth-bottom{display:none}
-          .growth-main{padding:28px 32px}
+          .growth-main{padding:var(--top) 32px 40px}
         }
 
         /* Sommeil — deux colonnes égales, jamais de débordement */
@@ -1707,7 +1732,17 @@ function TodayTab({habits,completions,toggle,activeDayKey,setActiveDayKey,score,
         const force = jour ? (p - SEUIL) / (1 - SEUIL) : p / SEUIL;
         const encre  = jour ? "#17150C" : C.text;
         const encre2 = jour ? "#574E36" : C.text3;
-        const semaine = weekDaysOf(viewDay);
+        // Sept jours GLISSANTS qui se terminent par aujourd'hui, et non la
+        // semaine du calendrier. Une semaine calendaire est à moitié vide le
+        // mardi et ne dit rien ; sept jours glissants répondent à la seule
+        // question qu'on se pose en ouvrant l'app : est-ce que je fais mieux
+        // que ces derniers jours ? Aujourd'hui est tout à droite, là où le
+        // regard finit.
+        // Si le jour consulté sort de la fenêtre — jour actif en retard, ou
+        // navigation dans le passé — la fenêtre se recentre sur lui, sinon
+        // il serait sélectionné sans être visible.
+        const ancre = (viewDay > today || diffDays(viewDay, today) > 6) ? viewDay : today;
+        const semaine = Array.from({length:7}, (_,i) => addDays(ancre, i - 6));
 
         return (
           <div className="hero">
@@ -1718,7 +1753,7 @@ function TodayTab({habits,completions,toggle,activeDayKey,setActiveDayKey,score,
               // alors pile à la jonction avec les habitudes, comme sur la
               // référence. En mode nuit, tout est en encre claire : une
               // lueur plus courte suffit.
-              "--aura-h": `${Math.round(jour ? 320 + force * 90 : 190 + force * 120)}px`,
+              "--aura-h": `${Math.round(jour ? 390 + force * 90 : 250 + force * 120)}px`,
               "--aura-a": (jour ? 0.62 + force * 0.30 : 0.08 + force * 0.34).toFixed(3),
               "--aura-white": (jour ? 0.74 + force * 0.22 : 0).toFixed(3),
             }}/>
@@ -1748,7 +1783,7 @@ function TodayTab({habits,completions,toggle,activeDayKey,setActiveDayKey,score,
                   ET on navigue, au même endroit. Chaque pastille se teinte du
                   score de son jour. */}
               <div className="hero-week">
-                {semaine.map((d, i) => {
+                {semaine.map((d) => {
                   const sd = score(d);
                   const futur = d > today;
                   const sel = d === viewDay;
@@ -1757,7 +1792,7 @@ function TodayTab({habits,completions,toggle,activeDayKey,setActiveDayKey,score,
                     <button key={d} onClick={()=>!futur && setViewDay(d)} disabled={futur}
                       className={`hero-day${sel?" sel":""}`}
                       aria-current={sel?"date":undefined}
-                      aria-label={`${DAY_FULL[i]} ${d}${sd.total?` · ${sd.pct}%`:""}`}
+                      aria-label={`${DAY_FULL[parseDate(d).getDay()]} ${d}${sd.total?` · ${sd.pct}%`:""}`}
                       style={{
                         opacity: futur ? .3 : 1,
                         background: sel ? (jour ? "#1C1910" : "#FFFFFF")
@@ -1768,7 +1803,7 @@ function TodayTab({habits,completions,toggle,activeDayKey,setActiveDayKey,score,
                         borderColor: sel ? "transparent"
                           : jour ? "rgba(0,0,0,.14)" : "rgba(255,255,255,.10)",
                       }}>
-                      <span className="hero-day-n">{DAY_NAMES[i]}</span>
+                      <span className="hero-day-n">{DAY_NAMES[parseDate(d).getDay()]}</span>
                       <span className="hero-day-d">{Number(d.slice(8))}</span>
                     </button>
                   );
@@ -1782,11 +1817,21 @@ function TodayTab({habits,completions,toggle,activeDayKey,setActiveDayKey,score,
                   <Icon name={preview?"x":"sparkles"} size={15}/>
                   {preview ? "Quitter l'aperçu" : "Aperçu"}
                 </button>
-                {isActive && (
+                {isActive ? (
                   <button onClick={()=>setCloseModal(true)} className="hero-btn">
                     <Icon name="moon" size={15}/> Clôturer
                   </button>
-                )}
+                ) : viewDay < activeDayKey ? (
+                  /* Clôturer fait avancer le jour actif, et plus rien ne
+                     ramenait en arrière : une clôture par mégarde fermait la
+                     journée pour de bon, debrief du soir compris. Rouvrir
+                     remet simplement le jour actif sur ce jour-là — rien
+                     n'est effacé, ni les cases cochées ni les notes. */
+                  <button onClick={()=>setActiveDayKey(viewDay)} className="hero-btn"
+                    title="Remettre le jour actif sur cette journée">
+                    <Icon name="rotate" size={15}/> Rouvrir
+                  </button>
+                ) : null}
               </div>
 
               {/* Ce qu'a mesuré la montre, en une ligne. Rien ne s'affiche
@@ -3910,8 +3955,11 @@ function EveningTab({journal, setJournal, body, setBody, activeDayKey, setActive
     <div style={{display:"flex",flexDirection:"column",gap:14,animation:"fadeIn .3s"}}>
       <div style={{display:"flex",justifyContent:"space-between",alignItems:"flex-end",gap:10}}>
         <div>
+          {/* Pas de date ici : c'est toujours le jour actif, celui que
+              l'accueil affiche déjà en grand. La répéter n'apprend rien. Le
+              seul cas où elle compte — le jour actif a pris du retard — est
+              déjà traité par le bandeau juste en dessous. */}
           <div style={{fontWeight:700,fontSize:22,lineHeight:1,letterSpacing:-0.5}}>Le soir</div>
-          <div style={{fontSize:12,color:C.text3,marginTop:4,textTransform:"capitalize"}}>{fmtDate(day)}</div>
         </div>
         <div style={{fontSize:11,color:dirty?C.gold:C.text4,fontWeight:600,whiteSpace:"nowrap"}}>
           {dirty ? "…" : (saved0.at || Object.keys(marks).length || text) ? "enregistré" : ""}
@@ -4258,7 +4306,7 @@ function PersonalRoutinesEditor({persRoutines, setPersRoutines}) {
 
 function RoutineSection({back, habits, setHabits, setComp, persRoutines, setPersRoutines}) {
   const [form, setForm] = useState(null);
-  const empty = {label:"",cat:"Discipline",freq:"daily",days:[],target:3,nn:false};
+  const empty = {label:"",cat:"Discipline",freq:"daily",days:[],dates:[],target:3,nn:false};
   const [d, setD] = useState(empty);
 
   const save = () => {
@@ -4382,6 +4430,12 @@ function RoutineSection({back, habits, setHabits, setComp, persRoutines, setPers
                     <div style={{fontSize:11,color:C.text3,marginTop:2}}>
                       {h.freq==="daily" ? "Quotidien"
                         : h.freq==="quota" ? `${quotaTarget(h)}× par semaine · jours libres`
+                        : h.freq==="dates" ? (() => {
+                            const futurs = (h.dates||[]).filter(x => x >= todayStr()).sort();
+                            return futurs.length
+                              ? `Dates choisies · prochaine le ${fmtShort(futurs[0])}`
+                              : "Dates choisies · aucune à venir";
+                          })()
                         : (h.days||[]).map(i=>DAY_NAMES[i]).join(" · ")||"—"}
                       {h.nn && " · Non-négociable"}
                       {!isActive && " · Inactive"}
@@ -4405,7 +4459,7 @@ function RoutineSection({back, habits, setHabits, setComp, persRoutines, setPers
                       boxShadow:isActive?`0 0 8px ${C.green}aa`:"none",
                     }}/>
                   </button>
-                  <IconBtn name="edit" onClick={()=>{setD({...h,days:h.days||[]});setForm("edit");}} title="Modifier"/>
+                  <IconBtn name="edit" onClick={()=>{setD({...h,days:h.days||[],dates:h.dates||[]});setForm("edit");}} title="Modifier"/>
                   <IconBtn name="trash" onClick={()=>removeHabit(h)} title="Supprimer"/>
                 </div>
               );
@@ -4419,7 +4473,7 @@ function RoutineSection({back, habits, setHabits, setComp, persRoutines, setPers
           <div style={{display:"flex",flexDirection:"column",gap:12}}>
             <FInput label="NOM *" value={d.label} onChange={e=>setD(p=>({...p,label:e.target.value}))} placeholder="Ex: Méditation 10min"/>
             <FSelect label="CATÉGORIE" value={d.cat} onChange={e=>setD(p=>({...p,cat:e.target.value}))} options={Object.keys(CATS).map(k=>({value:k,label:k}))}/>
-            <FSelect label="FRÉQUENCE" value={d.freq} onChange={e=>setD(p=>({...p,freq:e.target.value}))} options={[{value:"daily",label:"Tous les jours"},{value:"specific",label:"Des jours précis"},{value:"quota",label:"Un rythme, sans jour fixe"}]}/>
+            <FSelect label="FRÉQUENCE" value={d.freq} onChange={e=>setD(p=>({...p,freq:e.target.value}))} options={[{value:"daily",label:"Tous les jours"},{value:"specific",label:"Des jours précis"},{value:"quota",label:"Un rythme, sans jour fixe"},{value:"dates",label:"Des dates que je choisis"}]}/>
             {d.freq==="quota" && (
               <div>
                 <div style={{fontSize:11,color:C.text3,fontWeight:600,marginBottom:8,letterSpacing:0.4}}>
@@ -4446,6 +4500,61 @@ function RoutineSection({back, habits, setHabits, setComp, persRoutines, setPers
                 </div>
               </div>
             )}
+            {d.freq==="dates" && (() => {
+              // Une liste de dates qu'on remplit à la main, en début de mois.
+              // C'est le rythme des trois jours blancs : ni un jour de la
+              // semaine, ni un nombre de fois — des dates, et elles changent
+              // chaque mois. On les garde telles quelles, triées, sans rien
+              // calculer : ce qui n'est pas calculé ne peut pas se tromper.
+              const dates = [...(d.dates||[])].sort();
+              const aVenir = dates.filter(x => x >= todayStr());
+              const ajouter = (v) => {
+                if (!v || dates.includes(v)) return;
+                setD(p=>({...p, dates:[...(p.dates||[]), v].sort()}));
+              };
+              return (
+                <div>
+                  <div style={{fontSize:11,color:C.text3,fontWeight:600,marginBottom:8,letterSpacing:0.4}}>
+                    LES JOURS CONCERNÉS
+                  </div>
+                  <input type="date" value="" onChange={e=>ajouter(e.target.value)}
+                    style={{...fieldStyle, marginBottom:10}} aria-label="Ajouter une date"/>
+                  {dates.length === 0 ? (
+                    <div style={{fontSize:12,color:C.text4,lineHeight:1.5}}>
+                      Aucune date pour l'instant. Ajoute-les en début de mois :
+                      l'habitude n'apparaîtra que ces jours-là, et les autres jours
+                      ne compteront pas contre toi.
+                    </div>
+                  ) : (
+                    <div style={{display:"flex",flexWrap:"wrap",gap:6}}>
+                      {dates.map(x => {
+                        const passe = x < todayStr();
+                        return (
+                          <button key={x} type="button"
+                            onClick={()=>setD(p=>({...p, dates:(p.dates||[]).filter(y=>y!==x)}))}
+                            title="Retirer cette date"
+                            style={{
+                              display:"inline-flex",alignItems:"center",gap:6,
+                              padding:"7px 10px",borderRadius:R.pill,
+                              border:`1px solid ${passe?C.border2:C.gold+"66"}`,
+                              background:passe?"transparent":C.gold+"14",
+                              color:passe?C.text4:C.gold,
+                              fontSize:12,fontWeight:600,cursor:"pointer",fontFamily:FONT,
+                            }}>
+                            {fmtShort(x)}<Icon name="x" size={11}/>
+                          </button>
+                        );
+                      })}
+                    </div>
+                  )}
+                  <div style={{fontSize:11,color:C.text4,marginTop:8,lineHeight:1.5}}>
+                    {aVenir.length
+                      ? `${aVenir.length} date${aVenir.length>1?"s":""} encore à venir.`
+                      : "Toutes les dates sont passées — pense à remplir le mois suivant."}
+                  </div>
+                </div>
+              );
+            })()}
             {d.freq==="specific" && (
               <div>
                 <div style={{fontSize:11,color:C.text3,fontWeight:600,marginBottom:8,letterSpacing:0.4}}>JOURS</div>
