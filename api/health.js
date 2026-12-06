@@ -143,11 +143,24 @@ function parseSleep(raw) {
 // pas « Awake » ou « In Bed » — sinon une nuit agitée passée huit heures au
 // lit en compterait huit.
 
-// « 7 min », « 1 h 5 min », « 32 s », « 1 hr 5 min » : on prend ce qu'on
-// reconnaît, en minutes. Un nombre nu est lu comme des minutes.
+// Ce que Raccourcis écrit vraiment, relevé sur l'iPhone de Nour : « 7:15:00 »
+// pour sept heures quinze, « 28:00 » pour vingt-huit minutes. Le format est
+// donc H:MM:SS ou MM:SS, et c'est le NOMBRE DE DEUX-POINTS qui dit lequel —
+// « 28:00 » n'est pas vingt-huit heures. On accepte aussi la forme en toutes
+// lettres (« 1 h 5 min »), au cas où une autre langue ou une autre version
+// d'iOS la produise.
 function parseDureeTexte(v) {
   if (v == null) return null;
-  const t = String(v).toLowerCase();
+  const t = String(v).toLowerCase().trim();
+
+  const parts = t.split(":");
+  if (parts.length >= 2 && parts.every(x => /^\d+$/.test(x.trim()))) {
+    const n = parts.map(x => Number(x.trim()));
+    return parts.length === 3
+      ? n[0] * 60 + n[1] + n[2] / 60      // H:MM:SS
+      : n[0] + n[1] / 60;                 // MM:SS
+  }
+
   let min = 0, vu = false, m;
   if ((m = t.match(/(\d+(?:[.,]\d+)?)\s*(?:heures?|hrs?|h)\b/))) { min += parseFloat(m[1].replace(",", ".")) * 60; vu = true; }
   if ((m = t.match(/(\d+(?:[.,]\d+)?)\s*(?:minutes?|mins?|mn)\b/)))  { min += parseFloat(m[1].replace(",", "."));      vu = true; }
@@ -159,6 +172,29 @@ function parseDureeTexte(v) {
   return vu ? min : null;
 }
 
+// Une fenêtre « les dernières 24 heures » ramasse souvent DEUX nuits : celle
+// de cette nuit et la fin de la précédente. Mesuré chez Nour : 7 h 15 au lit
+// puis 6 h 22, additionnées en 12 h 54 de « sommeil ». On découpe donc en
+// sessions, et on ne garde que la dernière.
+//
+// Le repère, c'est « In Bed » : Apple en écrit exactement un par session,
+// avant les stades qu'il recouvre. Ce qui suit un « In Bed » lui appartient,
+// jusqu'au suivant.
+function decouperSessions(stades, durees) {
+  const sessions = [];
+  let courante = null;
+  for (let i = 0; i < stades.length; i++) {
+    if (AU_LIT.test(stades[i])) {
+      courante = { auLit: parseDureeTexte(durees[i]), lignes: [] };
+      sessions.push(courante);
+      continue;
+    }
+    if (!courante) { courante = { auLit: null, lignes: [] }; sessions.push(courante); }
+    courante.lignes.push([stades[i], durees[i]]);
+  }
+  return sessions;
+}
+
 function parseSleepListes(stagesRaw, dureesRaw) {
   const lignes = t => String(t || "").split(/\r?\n/).map(x => x.trim()).filter(Boolean);
   const stades = lignes(stagesRaw), durees = lignes(dureesRaw);
@@ -168,17 +204,29 @@ function parseSleepListes(stagesRaw, dureesRaw) {
   // faux calculé sur un décalage.
   if (stades.length !== durees.length) return null;
 
+  const sessions = decouperSessions(stades, durees);
+  // La liste arrive dans l'ordre chronologique : la dernière session est la
+  // nuit qui vient de s'achever. Les précédentes sont conservées dans le
+  // brut, elles ne sont simplement pas comptées deux fois.
+  const nuit = sessions[sessions.length - 1];
+  if (!nuit) return null;
+
   let minutes = 0, lues = 0, eveil = 0;
-  for (let i = 0; i < stades.length; i++) {
-    if (AU_LIT.test(stades[i])) continue;          // l'enveloppe, pas un stade
-    const d = parseDureeTexte(durees[i]);
+  for (const [stade, duree] of nuit.lignes) {
+    const d = parseDureeTexte(duree);
     if (d == null) continue;
     lues++;
-    if (EVEILLE.test(stades[i])) { eveil += d; continue; }
+    if (EVEILLE.test(stade)) { eveil += d; continue; }
     minutes += d;
   }
   if (!lues) return null;
-  return { minutes: Math.round(minutes), eveilMin: Math.round(eveil), start: null, end: null, samples: lues };
+  return {
+    minutes: Math.round(minutes),
+    eveilMin: Math.round(eveil),
+    auLitMin: nuit.auLit != null ? Math.round(nuit.auLit) : null,
+    sessions: sessions.length,
+    start: null, end: null, samples: lues,
+  };
 }
 
 // Une durée envoyée telle quelle : un nombre de minutes, « 7h12 », « 7:12 »…
@@ -270,6 +318,7 @@ export default async function handler(req, res) {
     // Le temps passé éveillé au lit : la montre le mesure, et c'est la
     // différence entre « j'ai dormi 7 h » et « je suis resté 7 h au lit ».
     awakeMin: sleep?.eveilMin ?? null,
+    inBedMin: sleep?.auLitMin ?? null,
   };
 
   // Rien de chiffré compris. Deux cas très différents :
@@ -335,7 +384,14 @@ export default async function handler(req, res) {
       {
         jour: day,
         resume: resume || "Rien à signaler",
-        details: { sleepMin: entry.sleepMin, steps: entry.steps, restingHr: entry.restingHr, echantillons: sleep?.samples ?? 0 },
+        details: {
+        sleepMin: entry.sleepMin, steps: entry.steps, restingHr: entry.restingHr,
+        auLitMin: entry.inBedMin, eveilMin: entry.awakeMin,
+        echantillons: sleep?.samples ?? 0,
+        // Combien de nuits la fenêtre a ramassées. Plus de 1 est normal :
+        // seule la dernière est comptée.
+        sessions: sleep?.sessions ?? 1,
+      },
       });
   } catch (e) {
     return dire(502, "Base injoignable : " + String(e?.message || e));
