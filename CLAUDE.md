@@ -100,9 +100,9 @@ habits  completions  tasks   projects  body    work    journal
 profile sports       goals   activeDay personalRoutines notes finance
 ```
 
-État constaté le 6 décembre 2026 : 13 documents sur 14 présents
-(`journal` n'existe pas encore), environ 126 Ko au total, les plus récents
-écrits la veille. `node scripts/check-firestore.mjs` réaffiche ce tableau
+État constaté le 6 décembre 2026 : les 14 documents existent, environ 126 Ko
+au total (`journal` est créé mais encore vide — il se remplira au premier
+debrief du soir). `node scripts/check-firestore.mjs` réaffiche ce tableau
 à la demande — s'en servir plutôt que de supposer que la base répond.
 
 ## L'IA : comment elle est branchée
@@ -246,8 +246,9 @@ restauration ne doit jamais pouvoir partir toute seule.
    tombe à la bonne date (bouton dans l'onglet Soir).
 3. **Décider pour l'IA** : rester en gratuit avec une analyse toutes les
    45 secondes, ou poser une `AI_API_KEY` sur Vercel.
-4. **Rien n'a été poussé ni déployé.** À faire quand il le décidera, en
-   sachant que pousser sur `main` déploie dans la minute.
+4. **Déployé le 6 décembre 2026** (commit `a2ff7c7`) : rituel du soir, dictée
+   de tâches, relais IA, correction du merge. Vérifié en ligne, relais IA
+   compris. Rappel : tout push sur `main` redéploie dans la minute.
 
 ## Ce qui reste à construire (demandé, pas encore fait)
 
