@@ -2162,6 +2162,8 @@ function TasksTab({tasks,setTasks,projects,setProjects}) {
   const [form, setForm] = useState(null);
   const [editTask, setEditTask] = useState(null);
   const [projectForm, setProjectForm] = useState(false);
+  const [gestionProjets, setGestionProjets] = useState(false);
+  const [renomme, setRenomme] = useState(null);   // {ancien, valeur}
   const [newProject, setNewProject] = useState("");
   const [filter, setFilter] = useState("all");
   const [showDone, setShowDone] = useState(false);
@@ -2239,9 +2241,29 @@ function TasksTab({tasks,setTasks,projects,setProjects}) {
     setNewProject(""); setProjectForm(false);
   };
 
+  // Supprimer un projet ne supprime PAS ses tâches : elles repassent en
+  // « Sans projet ». Un projet est un classement, pas un conteneur — perdre
+  // dix tâches parce qu'on range autrement serait une très mauvaise surprise.
   const removeProject = name => {
     setProjects(p => (p||[]).filter(x => x !== name));
     setTasks(p => (p||[]).map(t => t.project === name ? {...t, project:""} : t));
+    setFilter(f => f === name ? "all" : f);
+  };
+
+  // Renommer touche les deux endroits où le nom existe : la liste des projets
+  // et le champ `project` de chaque tâche. Oublier le second laisserait les
+  // tâches rattachées à un nom qui n'existe plus, donc invisibles au filtre.
+  const renameProject = (ancien, brut) => {
+    const nouveau = (brut || "").trim();
+    if (!nouveau || nouveau === ancien) { setRenomme(null); return; }
+    setProjects(p => {
+      const l = (p || []).map(x => (x === ancien ? nouveau : x));
+      if (!l.includes(nouveau)) l.push(nouveau);
+      return [...new Set(l)];
+    });
+    setTasks(p => (p || []).map(t => (t.project === ancien ? {...t, project:nouveau} : t)));
+    setFilter(f => (f === ancien ? nouveau : f));
+    setRenomme(null);
   };
 
   const active = tasks.filter(t => !t.done);
@@ -2297,7 +2319,7 @@ function TasksTab({tasks,setTasks,projects,setProjects}) {
         sous={`${active.length} active${active.length>1?"s":""} · ${done.length} terminée${done.length>1?"s":""}`}>
         <div className="hero-actions" style={{flexWrap:"wrap"}}>
           <Btn onClick={()=>{setD(empty);setEditTask(null);setForm("new");}} style={{padding:"8px 14px"}}><Icon name="plus" size={14}/> Tâche</Btn>
-          <Btn onClick={()=>setProjectForm(true)} variant="ghost" style={{padding:"8px 14px"}}><Icon name="plus" size={14}/> Projet</Btn>
+          <Btn onClick={()=>setGestionProjets(true)} variant="ghost" style={{padding:"8px 14px"}}><Icon name="briefcase" size={14}/> Projets</Btn>
           {taskDict.supported && (
             <Btn onClick={taskDict.recording ? stopDictation : startDictation}
                  variant={taskDict.recording ? "danger" : "ghost"}
@@ -2403,9 +2425,10 @@ function TasksTab({tasks,setTasks,projects,setProjects}) {
         <div key={proj}>
           <div style={{fontSize:11,fontWeight:600,color:C.text3,letterSpacing:0.6,marginBottom:8,padding:"0 4px",display:"flex",justifyContent:"space-between",alignItems:"center"}}>
             <span>{proj === "Sans projet" ? "SANS PROJET" : proj.toUpperCase()} · {ts.length}</span>
-            {proj !== "Sans projet" && projects.includes(proj) && (
-              <button onClick={()=>removeProject(proj)} style={{background:"none",border:"none",color:C.text4,fontSize:11,cursor:"pointer",fontFamily:FONT}}>supprimer projet</button>
-            )}
+            {/* Plus de « supprimer projet » ici : il n'apparaissait que si le
+                projet figurait dans la liste enregistrée, donc jamais pour un
+                projet créé à la volée depuis une tâche. Tout se passe
+                maintenant dans la feuille Projets, qui les voit tous. */}
           </div>
           <div style={{display:"flex",flexDirection:"column",gap:8}}>
             {ts.map(t => <TaskCard key={t.id} task={t} setTasks={setTasks} onAssignToday={()=>assignToToday(t.id)} onEdit={()=>{setD({title:t.title,priority:normPrio(t.priority||t.urgency),project:t.project||"",scheduledFor:t.scheduledFor||"",notes:t.notes||""});setEditTask(t);setForm("edit");}}/>)}
@@ -2454,6 +2477,66 @@ function TasksTab({tasks,setTasks,projects,setProjects}) {
             {editTask && (
               <Btn onClick={()=>{setTasks(p=>p.filter(x=>x.id!==editTask.id));setForm(null);setEditTask(null);}} variant="danger" style={{width:"100%"}}><Icon name="trash" size={14}/> Supprimer la tâche</Btn>
             )}
+          </div>
+        </Modal>
+      )}
+
+      {gestionProjets && (
+        <Modal title="Projets" onClose={()=>{setGestionProjets(false);setRenomme(null);}}>
+          <div style={{display:"flex",flexDirection:"column",gap:10}}>
+            {allProjects.length === 0 && (
+              <div style={{fontSize:13,color:C.text3,lineHeight:1.55}}>
+                Aucun projet pour l'instant. Un projet sert à regrouper des tâches
+                qui vont ensemble — tu peux t'en passer tant que la liste est courte.
+              </div>
+            )}
+
+            {allProjects.map(nom => {
+              const n = tasks.filter(t => t.project === nom).length;
+              const enEdition = renomme?.ancien === nom;
+              return (
+                <div key={nom} className="surface" style={{borderRadius:R.md,padding:12}}>
+                  {enEdition ? (
+                    <div style={{display:"flex",flexDirection:"column",gap:10}}>
+                      <input autoFocus value={renomme.valeur}
+                        onChange={e=>setRenomme(r=>({...r, valeur:e.target.value}))}
+                        onKeyDown={e=>{ if (e.key==="Enter") renameProject(nom, renomme.valeur);
+                                        if (e.key==="Escape") setRenomme(null); }}
+                        style={fieldStyle} aria-label={`Nouveau nom pour ${nom}`}/>
+                      <div style={{display:"flex",gap:8}}>
+                        <Btn variant="ghost" onClick={()=>setRenomme(null)} style={{flex:1}}>Annuler</Btn>
+                        <Btn onClick={()=>renameProject(nom, renomme.valeur)} style={{flex:1}}>Renommer</Btn>
+                      </div>
+                    </div>
+                  ) : (
+                    <div style={{display:"flex",alignItems:"center",gap:10}}>
+                      <div style={{flex:1,minWidth:0}}>
+                        <div style={{...T.body,fontWeight:600,overflow:"hidden",textOverflow:"ellipsis",whiteSpace:"nowrap"}}>{nom}</div>
+                        <div style={{fontSize:11,color:C.text3,marginTop:2,fontWeight:500}}>
+                          {n === 0 ? "aucune tâche" : `${n} tâche${n>1?"s":""}`}
+                        </div>
+                      </div>
+                      <IconBtn name="edit" title="Renommer"
+                        onClick={()=>setRenomme({ancien:nom, valeur:nom})}/>
+                      <IconBtn name="trash" title="Supprimer" color={C.red}
+                        onClick={()=>{
+                          // On dit ce qui arrive AUX TÂCHES, pas « êtes-vous
+                          // sûr ? » : c'est la seule chose que l'utilisateur
+                          // ne peut pas deviner.
+                          const suite = n === 0
+                            ? `Supprimer le projet « ${nom} » ?`
+                            : `Supprimer le projet « ${nom} » ?\n\nSes ${n} tâche${n>1?"s":""} ne sont PAS supprimées : elles repassent en « Sans projet ».`;
+                          if (confirm(suite)) removeProject(nom);
+                        }}/>
+                    </div>
+                  )}
+                </div>
+              );
+            })}
+
+            <Btn onClick={()=>{setGestionProjets(false);setProjectForm(true);}} variant="ghost" style={{marginTop:4}}>
+              <Icon name="plus" size={14}/> Nouveau projet
+            </Btn>
           </div>
         </Modal>
       )}
