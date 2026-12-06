@@ -344,13 +344,67 @@ const isActiveOn = (h, dk) => {
   if (h.deactivatedAt && dk > h.deactivatedAt) return false;
   return true;
 };
-const isApplicable = (h, dk) => {
-  const dow = parseDate(dk).getDay();
-  const freqMatch = h.freq === "daily" || (h.freq === "specific" && (h.days || []).includes(dow));
-  if (!freqMatch) return false;
-  if (h.createdAt && dk < h.createdAt) return false; // no backdating
-  if (!isActiveOn(h, dk)) return false;              // honors activeRanges + deactivatedAt
+// ─── RYTHME HEBDOMADAIRE (freq "quota") ─────────────────────────────────────
+// Certaines habitudes n'ont pas de jour : « du sport trois fois par semaine ».
+// Les imposer un jour précis est faux (on n'a pas toujours le choix du jour),
+// et les laisser en quotidien l'est aussi (quatre jours comptés comme ratés
+// alors que l'objectif est tenu). On raisonne donc par semaine.
+//
+// La semaine va de DIMANCHE à SAMEDI, comme partout ailleurs dans l'app
+// (DAY_NAMES commence par « D »).
+const weekStartOf = (dk) => addDays(dk, -parseDate(dk).getDay());
+const weekDaysOf  = (dk) => { const st = weekStartOf(dk); return Array.from({length:7},(_,i)=>addDays(st,i)); };
+const daysLeftIn  = (dk) => 7 - parseDate(dk).getDay();   // dk inclus
+const quotaTarget = (h)  => Math.max(1, Number(h.target) || 1);
+
+// Fois cochées dans la semaine de dk. On compte la semaine ENTIÈRE, pas
+// seulement jusqu'à dk : cocher après coup un jour passé doit libérer les
+// jours suivants, sinon l'habitude réapparaît alors que l'objectif est tenu.
+const quotaDoneIn = (h, dk, comps) =>
+  weekDaysOf(dk).filter(d => (comps?.[d] || {})[h.id]).length;
+
+// Doit-elle absolument être faite CE jour pour que la semaine tienne ?
+// Vrai seulement quand il ne reste plus assez de jours : trois séances à caser
+// et trois jours restants. C'est ce qui évite de pénaliser un mercredi de
+// repos quand on est dans les clous.
+const quotaMustDo = (h, dk, comps) => {
+  const before = weekDaysOf(dk).filter(d => d < dk && (comps?.[d] || {})[h.id]).length;
+  const remaining = quotaTarget(h) - before;
+  return remaining > 0 && remaining >= daysLeftIn(dk);
+};
+
+// Socle commun : l'habitude existe-t-elle et est-elle active ce jour-là ?
+const habitLive = (h, dk) => {
+  if (h.createdAt && dk < h.createdAt) return false; // pas de rétroactif
+  if (!isActiveOn(h, dk)) return false;              // respecte activeRanges / pause
   return true;
+};
+
+// PROPOSÉE : apparaît dans la liste du jour, cochable.
+// Une habitude à rythme libre est proposée tous les jours tant que son
+// objectif de la semaine n'est pas atteint, puis elle disparaît.
+const isApplicable = (h, dk, comps) => {
+  if (!habitLive(h, dk)) return false;
+  if (h.freq === "quota") {
+    if ((comps?.[dk] || {})[h.id]) return true;              // déjà faite : reste visible
+    return quotaDoneIn(h, dk, comps) < quotaTarget(h);
+  }
+  const dow = parseDate(dk).getDay();
+  return h.freq === "daily" || (h.freq === "specific" && (h.days || []).includes(dow));
+};
+
+// COMPTÉE : entre-t-elle dans le score de ce jour-là ?
+// Pour une habitude à rythme libre, seulement si elle est faite (réussite) ou
+// si elle était obligatoire ce jour-là (échec). Sinon elle est neutre : ni au
+// numérateur ni au dénominateur. Sans cette distinction, le score punirait
+// les jours de repos et deviendrait un mensonge.
+const countsOn = (h, dk, comps) => {
+  if (!habitLive(h, dk)) return false;
+  if (h.freq === "quota") {
+    if ((comps?.[dk] || {})[h.id]) return true;
+    return quotaMustDo(h, dk, comps);
+  }
+  return isApplicable(h, dk, comps);
 };
 // Calculate sleep duration from wake & bed times (bed is previous evening)
 const calcSleep = (bedTime, wakeTime) => {
@@ -695,7 +749,7 @@ export default function App() {
       return {pct:0,done:0,total:0,nnOk:true,nnDone:0,nnTotal:0};
     }
     const comp = completions[dk] || {};
-    const applicable = nHabits.filter(h => isApplicable(h, dk));
+    const applicable = nHabits.filter(h => countsOn(h, dk, completions));
     if (!applicable.length) return {pct:0,done:0,total:0,nnOk:true,nnDone:0,nnTotal:0};
     // ─── WEIGHTED SCORE (internal) ─────────────────────────────────────────────
     // Non-negotiables count double so that missing one drops the score harder
@@ -726,7 +780,7 @@ export default function App() {
     let applicable = 0, done = 0;
     for (let i = 0; i < totalDaysInRange; i++) {
       const dk = addDays(start, i);
-      if (!isApplicable(habit, dk)) continue;
+      if (!countsOn(habit, dk, completions)) continue;
       applicable++;
       if (completions[dk]?.[id]) done++;
     }
@@ -750,7 +804,7 @@ export default function App() {
     let applicable = 0, done = 0;
     for (const dk of dayKeys) {
       if (dataStartDate && dk < dataStartDate) continue; // respect analytics cutoff
-      if (!isApplicable(habit, dk)) continue;            // respects createdAt + activeRanges
+      if (!countsOn(habit, dk, completions)) continue;   // respecte createdAt, pause et rythme
       applicable++;
       if (completions[dk]?.[id]) done++;
     }
@@ -774,7 +828,7 @@ export default function App() {
     for (let i = 0; i < span; i++) {
       const dk = addDays(start, i);
       if (dataStartDate && dk < dataStartDate) continue;
-      if (!isApplicable(habit, dk)) continue;
+      if (!countsOn(habit, dk, completions)) continue;
       applicable++;
       if (completions[dk]?.[id]) done++;
     }
@@ -1142,7 +1196,8 @@ function TodayTab({habits,completions,toggle,activeDayKey,setActiveDayKey,score,
   // Score reflecting the on-screen state — real `sc` if not in preview.
   const liveSc = (() => {
     if (!preview) return sc;
-    const applicable = habits.filter(h => isApplicable(h, viewDay));
+    const simComps = {...completions, [viewDay]: effectiveComp};
+    const applicable = habits.filter(h => countsOn(h, viewDay, simComps));
     if (!applicable.length) return {pct:0,done:0,total:0,nnOk:true,nnDone:0,nnTotal:0};
     const weightOf = h => h.nn ? 2 : 1;
     const totalW = applicable.reduce((s,h) => s + weightOf(h), 0);
@@ -1168,7 +1223,7 @@ function TodayTab({habits,completions,toggle,activeDayKey,setActiveDayKey,score,
     });
 
   const byCategory = habits.reduce((acc,h) => {
-    if (!isApplicable(h, viewDay)) return acc;
+    if (!isApplicable(h, viewDay, completions)) return acc;
     (acc[h.cat] = acc[h.cat]||[]).push(h);
     return acc;
   },{});
@@ -1516,6 +1571,27 @@ function TodayTab({habits,completions,toggle,activeDayKey,setActiveDayKey,score,
                         {checked && <Icon name="check" size={12} color="#001a10" stroke={3}/>}
                       </div>
                       <span style={{flex:1,fontSize:14,fontWeight:500,textDecoration:checked?"line-through":"none",color:checked?C.text3:C.text}}>{h.label}</span>
+                      {h.freq==="quota" && (() => {
+                        // Où en est la semaine, et cette séance-ci est-elle celle
+                        // qu'on ne peut plus reporter ? Le savoir d'un coup d'œil
+                        // évite d'avoir à compter de tête.
+                        const comps = preview ? {...completions, [viewDay]: effectiveComp} : completions;
+                        const n = quotaDoneIn(h, viewDay, comps);
+                        const t = quotaTarget(h);
+                        const must = !checked && quotaMustDo(h, viewDay, comps);
+                        return (
+                          <span title={must ? "Dernier jour possible pour tenir la semaine" : `${n} sur ${t} cette semaine`}
+                            style={{
+                              fontSize:10,fontWeight:800,letterSpacing:0.4,flexShrink:0,
+                              color: must ? C.orange : (n>=t ? c.color : C.text3),
+                              background: must ? C.orange+"18" : "transparent",
+                              border:`1px solid ${must ? C.orange+"50" : C.border2}`,
+                              borderRadius:6,padding:"2px 6px",
+                            }}>
+                            {n}/{t}{must ? " · aujourd'hui" : ""}
+                          </span>
+                        );
+                      })()}
                       {h.nn && <Badge color={C.red}>NN</Badge>}
                     </button>
                   );
@@ -3339,7 +3415,7 @@ function EveningTab({journal, setJournal, body, setBody, activeDayKey, setActive
   // qui ne soit pas du jour analysé ou des sept jours qui le précèdent.
   const buildContext = () => {
     const comp = (completions || {})[day] || {};
-    const applicable = (habits || []).filter(h => isApplicable(h, day));
+    const applicable = (habits || []).filter(h => countsOn(h, day, completions));
     const missed = applicable.filter(h => !comp[h.id]).map(h => h.label).filter(Boolean);
     const done   = applicable.filter(h =>  comp[h.id]).map(h => h.label).filter(Boolean);
     const sport  = (sportLog || []).filter(s => s.date === day);
@@ -3825,9 +3901,9 @@ function PersonalRoutinesEditor({persRoutines, setPersRoutines}) {
   );
 }
 
-function RoutineSection({back, habits, setHabits, persRoutines, setPersRoutines}) {
+function RoutineSection({back, habits, setHabits, setComp, persRoutines, setPersRoutines}) {
   const [form, setForm] = useState(null);
-  const empty = {label:"",cat:"Discipline",freq:"daily",days:[],nn:false};
+  const empty = {label:"",cat:"Discipline",freq:"daily",days:[],target:3,nn:false};
   const [d, setD] = useState(empty);
 
   const save = () => {
@@ -3849,6 +3925,29 @@ function RoutineSection({back, habits, setHabits, persRoutines, setPersRoutines}
       }]);
     }
     setForm(null); setD(empty);
+  };
+
+  // Supprimer pour de bon. On enlève aussi les cases cochées de cette habitude
+  // dans tout l'historique : plus rien ne les lit une fois l'habitude partie,
+  // et sans ce ménage elles s'accumulent indéfiniment dans la base.
+  // Pour mettre une habitude de côté sans rien perdre, c'est l'interrupteur
+  // juste à côté, pas ce bouton.
+  const removeHabit = (habit) => {
+    if (!confirm(`Supprimer « ${habit.label} » et tout son historique ?\n\nPour la mettre simplement en pause, utilise l'interrupteur à côté.`)) return;
+    setHabits(p => (p || []).filter(x => x.id !== habit.id));
+    setComp(prev => {
+      const next = {};
+      let touched = false;
+      for (const [day, marks] of Object.entries(prev || {})) {
+        if (marks && habit.id in marks) {
+          const copy = {...marks};
+          delete copy[habit.id];
+          next[day] = copy;
+          touched = true;
+        } else next[day] = marks;
+      }
+      return touched ? next : prev;
+    });
   };
 
   // Toggle active/inactive — preserves the past completely.
@@ -3926,7 +4025,9 @@ function RoutineSection({back, habits, setHabits, persRoutines, setPersRoutines}
                   <div style={{flex:1,minWidth:0}}>
                     <div style={{fontWeight:500,fontSize:14,textDecoration:isActive?"none":"line-through"}}>{h.label}</div>
                     <div style={{fontSize:11,color:C.text3,marginTop:2}}>
-                      {h.freq==="daily" ? "Quotidien" : (h.days||[]).map(i=>DAY_NAMES[i]).join(" · ")||"—"}
+                      {h.freq==="daily" ? "Quotidien"
+                        : h.freq==="quota" ? `${quotaTarget(h)}× par semaine · jours libres`
+                        : (h.days||[]).map(i=>DAY_NAMES[i]).join(" · ")||"—"}
                       {h.nn && " · Non-négociable"}
                       {!isActive && " · Inactive"}
                     </div>
@@ -3950,7 +4051,7 @@ function RoutineSection({back, habits, setHabits, persRoutines, setPersRoutines}
                     }}/>
                   </button>
                   <IconBtn name="edit" onClick={()=>{setD({...h,days:h.days||[]});setForm("edit");}} title="Modifier"/>
-                  <IconBtn name="trash" onClick={()=>setHabits(p=>p.filter(x=>x.id!==h.id))} title="Supprimer"/>
+                  <IconBtn name="trash" onClick={()=>removeHabit(h)} title="Supprimer"/>
                 </div>
               );
             })}
@@ -3963,7 +4064,33 @@ function RoutineSection({back, habits, setHabits, persRoutines, setPersRoutines}
           <div style={{display:"flex",flexDirection:"column",gap:12}}>
             <FInput label="NOM *" value={d.label} onChange={e=>setD(p=>({...p,label:e.target.value}))} placeholder="Ex: Méditation 10min"/>
             <FSelect label="CATÉGORIE" value={d.cat} onChange={e=>setD(p=>({...p,cat:e.target.value}))} options={Object.keys(CATS).map(k=>({value:k,label:k}))}/>
-            <FSelect label="FRÉQUENCE" value={d.freq} onChange={e=>setD(p=>({...p,freq:e.target.value}))} options={[{value:"daily",label:"Quotidien"},{value:"specific",label:"Jours spécifiques"}]}/>
+            <FSelect label="FRÉQUENCE" value={d.freq} onChange={e=>setD(p=>({...p,freq:e.target.value}))} options={[{value:"daily",label:"Tous les jours"},{value:"specific",label:"Des jours précis"},{value:"quota",label:"Un rythme, sans jour fixe"}]}/>
+            {d.freq==="quota" && (
+              <div>
+                <div style={{fontSize:11,color:C.text3,fontWeight:600,marginBottom:8,letterSpacing:0.4}}>
+                  COMBIEN DE FOIS PAR SEMAINE
+                </div>
+                <div style={{display:"flex",gap:6}}>
+                  {[1,2,3,4,5,6,7].map(n=>{
+                    const on = quotaTarget(d) === n;
+                    return (
+                      <button key={n} type="button" onClick={()=>setD(p=>({...p,target:n}))} style={{
+                        flex:1,padding:"10px 0",borderRadius:8,
+                        border:`1px solid ${on?C.green:C.border2}`,
+                        background:on?C.green+"18":"transparent",
+                        color:on?C.green:C.text3,fontSize:13,fontWeight:on?800:600,
+                        cursor:"pointer",fontFamily:FONT,
+                      }}>{n}</button>
+                    );
+                  })}
+                </div>
+                <div style={{fontSize:11,color:C.text4,marginTop:8,lineHeight:1.5}}>
+                  Proposée chaque jour tant que l'objectif de la semaine n'est pas atteint,
+                  puis elle s'efface. Les jours où tu ne la fais pas ne comptent pas contre toi —
+                  sauf s'il ne reste plus assez de jours pour tenir l'objectif.
+                </div>
+              </div>
+            )}
             {d.freq==="specific" && (
               <div>
                 <div style={{fontSize:11,color:C.text3,fontWeight:600,marginBottom:8,letterSpacing:0.4}}>JOURS</div>

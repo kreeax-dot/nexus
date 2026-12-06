@@ -176,6 +176,48 @@ Garde-fous : le dit exact est toujours recopié dans les notes de la tâche, et
 si le nettoyage a tout emporté, on garde le texte brut. La tâche porte
 `draft: true` et un badge **BROUILLON** jusqu'à la première édition.
 
+## Rythmes d'habitudes (`freq`)
+
+Trois formes, dans l'éditeur de routine :
+
+- `daily` — tous les jours.
+- `specific` + `days[]` — des jours précis (0 = dimanche).
+- `quota` + `target` — **un rythme sans jour fixe** : « du sport trois fois
+  par semaine ». Proposée chaque jour tant que l'objectif de la semaine n'est
+  pas atteint, puis elle s'efface de la liste.
+
+La semaine va de **dimanche à samedi**, comme `DAY_NAMES` partout ailleurs.
+
+Deux fonctions, et il ne faut pas les confondre :
+
+- `isApplicable(h, dk, comps)` — **proposée** : visible et cochable ce jour-là.
+- `countsOn(h, dk, comps)` — **comptée** : entre dans le score de ce jour-là.
+
+Pour `daily` et `specific` elles sont équivalentes. Pour `quota`, une habitude
+non faite ne compte QUE si `quotaMustDo` est vrai, c'est-à-dire s'il ne reste
+plus assez de jours dans la semaine pour tenir l'objectif. Sans cette
+distinction, faire son sport lundi-mardi-jeudi ferait compter mercredi,
+vendredi, samedi et dimanche comme des échecs — le score mentirait et
+deviendrait décourageant. **Tout nouveau calcul sur les habitudes doit passer
+par `countsOn`, jamais par `isApplicable`.**
+
+`quotaDoneIn` compte la semaine ENTIÈRE, pas seulement jusqu'au jour affiché :
+cocher après coup un jour passé doit libérer les jours suivants.
+
+## Mettre une habitude de côté : pause, pas suppression
+
+L'interrupteur de la liste des routines (`toggleActive`) ferme la période
+active (`activeRanges`) et rouvre une nouvelle période à la réactivation.
+Les jours de pause sortent du dénominateur du score : une blessure ou un
+voyage ne dégrade donc rien. C'est le bon geste, et il ne fausse rien.
+
+Ne jamais conseiller « laisse la case décochée » à la place : un jour décoché
+est un échec comptabilisé.
+
+La corbeille (`removeHabit`) est définitive et retire aussi les cases cochées
+de cette habitude dans tout l'historique — sinon elles s'accumulent dans la
+base sans que plus rien ne les lise.
+
 ## Pièges connus
 
 - **`useFS` écrit SANS `{ merge: true }`, et c'est voulu.** Firestore fusionne
