@@ -44,6 +44,11 @@ const DATA_KEYS = [
   "habits","completions","tasks","projects","body","work","journal",
   "profile","sports","goals","activeDay","personalRoutines","notes","finance",
   "health","streaks",
+  // Écrit par le serveur seulement (/api/push-subscribe), jamais par
+  // l'application : deux onglets qui s'inscrivent en même temps
+  // s'effaceraient l'un l'autre, puisque chaque document est réécrit en
+  // entier. Il est listé ici pour que la sauvegarde le ramasse.
+  "push",
 ];
 
 // ─── CE QUE GROWTH SAIT DE NOUR ─────────────────────────────────────────────
@@ -1798,7 +1803,20 @@ const Feuille = () => (
 const PIN_CLE   = "growth_pin";
 const BIO_CLE   = "growth_bio";
 const BIO_NON   = "growth_bio_refuse";
+const VU_CLE    = "growth_vu";
 const PIN_DEFAUT = "0302";
+// Deux heures : on ne redemande pas le code à quelqu'un qui vient de le
+// taper. Growth s'ouvre dix fois par jour — cocher une habitude, ajouter une
+// tâche — et un code à chaque fois est exactement ce qui fait qu'on arrête
+// d'ouvrir une application. Le verrou protège contre un téléphone qui
+// change de mains, pas contre son propriétaire.
+const REPIT_MS = 2 * 60 * 60 * 1000;
+const dansLeRepit = () => {
+  const t = Number(ls.get(VU_CLE) || 0);
+  // Une date future (horloge reculée, ou valeur trafiquée) ne doit pas
+  // ouvrir pour l'éternité.
+  return t > 0 && t <= Date.now() && Date.now() - t < REPIT_MS;
+};
 
 const ls = {
   get(k){ try { return localStorage.getItem(k); } catch { return null; } },
@@ -1862,6 +1880,9 @@ async function bioDemander() {
 }
 
 function Verrou({ onOuvrir }) {
+  // Toute ouverture passe par ici : c'est le seul endroit qui note l'heure,
+  // donc le seul à pouvoir se tromper.
+  const ouvrir = () => { ls.set(VU_CLE, String(Date.now())); onOuvrir(); };
   const [saisie, setSaisie]   = useState("");
   const [faux, setFaux]       = useState(false);
   const [etape, setEtape]     = useState("code");   // "code" | "bio"
@@ -1884,7 +1905,7 @@ function Verrou({ onOuvrir }) {
     }
     // Première fois avec un téléphone qui sait : on propose, une seule fois.
     if (bioOk && !posee && !ls.get(BIO_NON)) { setEtape("bio"); return; }
-    onOuvrir();
+    ouvrir();
   };
 
   const taper = (d) => {
@@ -1895,14 +1916,14 @@ function Verrou({ onOuvrir }) {
 
   const parFace = async () => {
     setErreur("");
-    try { if (await bioDemander()) onOuvrir(); }
+    try { if (await bioDemander()) ouvrir(); }
     catch { setErreur("Face ID n'a pas répondu — tape ton code."); }
   };
 
   const activerFace = async () => {
     setErreur("");
-    try { await bioInscrire(); onOuvrir(); }
-    catch { setErreur("Impossible d'activer Face ID ici."); ls.set(BIO_NON,"1"); onOuvrir(); }
+    try { await bioInscrire(); ouvrir(); }
+    catch { setErreur("Impossible d'activer Face ID ici."); ls.set(BIO_NON,"1"); ouvrir(); }
   };
 
   if (etape === "bio") return (
@@ -1913,7 +1934,7 @@ function Verrou({ onOuvrir }) {
         <div className="verrou-sous">Plus besoin du code à chaque ouverture. Il reste là si Face ID échoue.</div>
         {erreur && <div className="verrou-err">{erreur}</div>}
         <button className="verrou-cta" onClick={activerFace}>Activer Face ID</button>
-        <button className="verrou-plat" onClick={()=>{ ls.set(BIO_NON,"1"); onOuvrir(); }}>Plus tard</button>
+        <button className="verrou-plat" onClick={()=>{ ls.set(BIO_NON,"1"); ouvrir(); }}>Plus tard</button>
       </div>
     </div>
   );
@@ -1949,7 +1970,7 @@ function Verrou({ onOuvrir }) {
 export default function App() {
   // Le verrou est posé avant tout le reste. `codeActuel()` rend `null` quand
   // le navigateur ne sait pas stocker : dans ce cas il n'y a pas de verrou.
-  const [ouvert, setOuvert] = useState(() => codeActuel() == null);
+  const [ouvert, setOuvert] = useState(() => codeActuel() == null || dansLeRepit());
   const [tab, setTab] = useState("today");
   // L'assistant s'ouvre depuis la barre du bas, donc son état vit ici.
   const [agentOpen, setAgentOpen] = useState(false);
@@ -6767,6 +6788,7 @@ function MeTab(props) {
   if (section === "notes") return <NotesSection back={()=>setSection("hub")} {...props}/>;
   if (section === "finance") return <FinanceSection back={()=>setSection("hub")} {...props}/>;
   if (section === "securite") return <SecuriteSection back={()=>setSection("hub")}/>;
+  if (section === "notifs") return <NotificationsSection back={()=>setSection("hub")}/>;
   return null;
 }
 
@@ -6781,6 +6803,7 @@ function MeHub({setSection, habits, goals, profile, workSess, notes, finance}) {
     {id:"finance",  icon:"briefcase", title:"Finance",   sub:txs.length?`${balance>=0?"+":""}${balance.toLocaleString("fr-FR")} € · ${txs.length} tx`:"Suivi argent", color:C.gold},
     {id:"profile",  icon:"user",      title:"Profil",    sub:profile.age?`${profile.age} ans · ${profile.weight||"?"}kg`:"À compléter", color:C.text2},
     {id:"goals",    icon:"target",    title:"Objectifs 2026", sub:`${goals.length} objectif${goals.length>1?"s":""} définis`, color:C.gold},
+    {id:"notifs",   icon:"alert",     title:"Notifications", sub:"Rappels du matin et du soir", color:C.gold},
     {id:"securite", icon:"shield",    title:"Sécurité",  sub:"Code d'accès et Face ID", color:C.text2},
   ];
   return (
@@ -6915,6 +6938,152 @@ function SecuriteSection({back}) {
           </Card>
         </>
       )}
+    </div>
+  );
+}
+
+
+// ═══════════════════════════════════════════════════════════════════════════════
+// LES NOTIFICATIONS
+// ═══════════════════════════════════════════════════════════════════════════════
+//
+// Sur iPhone, une application web ne peut recevoir de notification QUE si
+// elle a été ajoutée à l'écran d'accueil et ouverte depuis là. Dans Safari,
+// `window.Notification` n'existe même pas — ce n'est pas un réglage à
+// trouver, c'est une limite d'iOS. L'écran le dit au lieu d'afficher un
+// bouton qui ne marcherait pas.
+//
+// La clé publique part dans le navigateur, c'est son rôle : elle ne permet
+// que de recevoir. La privée est sur le serveur et n'en sort jamais.
+const VAPID_PUBLIC = "BK_F-5ggRcSXatpsMNKTrQzIxX-i3caBf4QhEb9YvllG5OrcXezvd19l4W_Pz_VMjzRQzJ1Oq3oCAtDLhCJWSEo";
+
+const clefEnOctets = (b64) => {
+  const net = (b64 + "=".repeat((4 - (b64.length % 4)) % 4)).replace(/-/g, "+").replace(/_/g, "/");
+  const brut = atob(net);
+  const out = new Uint8Array(brut.length);
+  for (let i = 0; i < brut.length; i++) out[i] = brut.charCodeAt(i);
+  return out;
+};
+
+const surEcranAccueil = () =>
+  window.matchMedia?.("(display-mode: standalone)").matches || window.navigator.standalone === true;
+
+const notifsPossibles = () =>
+  typeof window !== "undefined" && "Notification" in window
+  && "serviceWorker" in navigator && "PushManager" in window;
+
+async function abonnementActuel() {
+  if (!notifsPossibles()) return null;
+  const reg = await navigator.serviceWorker.getRegistration();
+  return reg ? await reg.pushManager.getSubscription() : null;
+}
+
+async function activerNotifs() {
+  if (!notifsPossibles()) throw new Error("indisponible");
+  // La demande de permission DOIT partir d'un geste de l'utilisateur : iOS
+  // refuse silencieusement une demande faite au chargement de la page.
+  const perm = await Notification.requestPermission();
+  if (perm !== "granted") throw new Error("refus");
+
+  const reg = await navigator.serviceWorker.register("/sw.js");
+  await navigator.serviceWorker.ready;
+  const sub = await reg.pushManager.subscribe({
+    userVisibleOnly: true,
+    applicationServerKey: clefEnOctets(VAPID_PUBLIC),
+  });
+  const r = await fetch("/api/push-subscribe", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ subscription: sub.toJSON(), appareil: navigator.userAgent.slice(0, 120) }),
+  });
+  if (!r.ok) throw new Error("serveur");
+  return true;
+}
+
+async function couperNotifs() {
+  const sub = await abonnementActuel();
+  if (!sub) return true;
+  await fetch("/api/push-subscribe", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ retirer: sub.endpoint }),
+  }).catch(() => {});
+  await sub.unsubscribe().catch(() => {});
+  return true;
+}
+
+function NotificationsSection({back}) {
+  const [etat, setEtat] = useState("?");   // "?" | "non" | "oui"
+  const [msg, setMsg]   = useState("");
+  const [occupe, setOccupe] = useState(false);
+  const possible = notifsPossibles();
+  const installee = surEcranAccueil();
+
+  useEffect(() => { let vivant = true;
+    abonnementActuel().then(s => { if (vivant) setEtat(s ? "oui" : "non"); });
+    return () => { vivant = false; };
+  }, []);
+
+  const activer = async () => {
+    setOccupe(true); setMsg("");
+    try { await activerNotifs(); setEtat("oui"); setMsg("C'est bon. Le prochain rappel arrivera à 7 h 30."); }
+    catch (e) {
+      const quoi = String(e?.message);
+      setMsg(quoi === "refus"
+        ? "iOS a refusé. Réglages → Notifications → Growth pour les réautoriser."
+        : "Ça n'a pas marché. Ferme Growth complètement et rouvre-la depuis l'écran d'accueil.");
+    }
+    setOccupe(false);
+  };
+
+  const couper = async () => {
+    setOccupe(true); setMsg("");
+    await couperNotifs();
+    setEtat("non"); setMsg("Coupées sur cet appareil.");
+    setOccupe(false);
+  };
+
+  return (
+    <div style={{display:"flex",flexDirection:"column",gap:14,animation:"fadeIn .3s"}}>
+      <BackBtn back={back} title="Notifications"/>
+
+      <Card>
+        <div style={{display:"flex",alignItems:"center",gap:12,marginBottom:4}}>
+          <Icon name="alert" size={18} color={C.gold}/>
+          <div style={{fontSize:14,fontWeight:700}}>Deux rappels par jour</div>
+        </div>
+        <div style={{fontSize:12,color:C.text3,lineHeight:1.6,margin:"10px 0 16px"}}>
+          <b style={{color:C.text2}}>7 h 30</b> — ta douaa du matin, tes tâches du jour, et ce qui traîne.<br/>
+          <b style={{color:C.text2}}>21 h 30</b> — les trois sourates, et les tâches de demain.
+        </div>
+
+        {!possible ? (
+          <div style={{fontSize:12,color:C.text3,lineHeight:1.6}}>
+            {installee
+              ? "Ce navigateur ne sait pas recevoir de notifications."
+              : <>Sur iPhone, il faut d'abord <b style={{color:C.gold}}>ajouter Growth à l'écran d'accueil</b> :
+                 bouton Partager dans Safari → « Sur l'écran d'accueil ». Ouvre ensuite Growth depuis
+                 l'icône, et reviens ici. C'est une limite d'iOS, pas un réglage à trouver.</>}
+          </div>
+        ) : etat === "oui" ? (
+          <Btn variant="ghost" onClick={couper} disabled={occupe} style={{width:"100%"}}>
+            Couper les notifications
+          </Btn>
+        ) : (
+          <Btn onClick={activer} disabled={occupe || etat === "?"} style={{width:"100%"}}>
+            {occupe ? "Un instant…" : "Activer les notifications"}
+          </Btn>
+        )}
+        {msg && <div style={{fontSize:12,color:C.text3,marginTop:12,lineHeight:1.55}}>{msg}</div>}
+      </Card>
+
+      <Card>
+        <div style={{fontSize:12,color:C.text3,lineHeight:1.6}}>
+          <b style={{color:C.text2}}>Rien à installer, rien à régler dans Raccourcis.</b> Une fois activées,
+          c'est le serveur de Growth qui envoie, même si l'application est fermée. Chaque appareil
+          s'active séparément : activer sur le téléphone ne touche pas à l'ordinateur.
+        </div>
+      </Card>
     </div>
   );
 }

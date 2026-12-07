@@ -3,6 +3,8 @@ import react from '@vitejs/plugin-react'
 import aiHandler from './api/ai.js'
 import healthHandler from './api/health.js'
 import rappelHandler from './api/rappel.js'
+import pushHandler from './api/push.js'
+import subHandler from './api/push-subscribe.js'
 
 // En production, Vercel sert les fichiers de api/ tout seul. En développement,
 // `vite` ne connaît pas les fonctions serverless : ce petit plugin monte les
@@ -12,6 +14,8 @@ const ROUTES = {
   '/api/ai': aiHandler,
   '/api/health': healthHandler,
   '/api/rappel': rappelHandler,
+  '/api/push-subscribe': subHandler,
+  '/api/push': pushHandler,
 }
 
 const devApi = {

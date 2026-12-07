@@ -1,0 +1,6 @@
+{
+  "crons": [
+    { "path": "/api/push?slot=matin", "schedule": "30 6 * * *" },
+    { "path": "/api/push?slot=soir",  "schedule": "30 20 * * *" }
+  ]
+}

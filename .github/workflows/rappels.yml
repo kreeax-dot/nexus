@@ -1,0 +1,29 @@
+# Le planificateur précis des rappels.
+#
+# Vercel sait déclencher à heure fixe, mais sur le plan gratuit avec jusqu'à
+# une heure de retard, et ses horaires sont en UTC — donc décalés d'une heure
+# la moitié de l'année. Pour une douaa du matin, « entre 7 h 30 et 9 h 30 »
+# n'est pas un rappel du matin.
+#
+# Ici on passe tous les quarts d'heure et c'est le serveur qui décide, à
+# l'heure de Paris, s'il est dans un créneau. Il n'envoie qu'une fois par jour
+# et par créneau : les deux planificateurs peuvent donc tirer sur la même
+# adresse sans jamais faire doublon.
+#
+# À savoir : GitHub endort les planifications d'un dépôt resté soixante jours
+# sans activité. Les déclencheurs Vercel, eux, ne s'endorment pas — c'est
+# pour ça qu'on garde les deux.
+
+name: Rappels Growth
+
+on:
+  schedule:
+    - cron: "*/15 * * * *"
+  workflow_dispatch:
+
+jobs:
+  rappel:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Demander au serveur s'il y a un rappel à envoyer
+        run: curl -sS -m 30 "https://nexus-sigma-ochre.vercel.app/api/push?auto=1"

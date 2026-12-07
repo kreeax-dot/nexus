@@ -1,0 +1,104 @@
+// Le texte d'un rappel. Partagé par /api/rappel (lu par un raccourci iOS) et
+// /api/push (envoyé en notification). Un seul endroit où se trouve la
+// formulation : deux copies divergent au premier correctif.
+
+const PROJECT = "nexus-3ffb3";
+const API_KEY = "AIzaSyAbWHgp0DZVSorRYoqC_mudYaSN32uZBoU";
+const UID = "ndz_nexus";
+
+export const docUrl = (cle) =>
+  `https://firestore.googleapis.com/v1/projects/${PROJECT}/databases/(default)/documents/users/${UID}/data/${cle}?key=${API_KEY}`;
+
+export function fromFs(v) {
+  if (v == null || "nullValue" in v) return null;
+  if ("stringValue" in v) return v.stringValue;
+  if ("booleanValue" in v) return v.booleanValue;
+  if ("integerValue" in v) return Number(v.integerValue);
+  if ("doubleValue" in v) return v.doubleValue;
+  if ("arrayValue" in v) return (v.arrayValue.values || []).map(fromFs);
+  if ("mapValue" in v) {
+    const out = {};
+    for (const [k, x] of Object.entries(v.mapValue.fields || {})) out[k] = fromFs(x);
+    return out;
+  }
+  return null;
+}
+
+export function toFs(v) {
+  if (v === null || v === undefined) return { nullValue: null };
+  if (typeof v === "string") return { stringValue: v };
+  if (typeof v === "boolean") return { booleanValue: v };
+  if (typeof v === "number") return Number.isInteger(v) ? { integerValue: String(v) } : { doubleValue: v };
+  if (Array.isArray(v)) return { arrayValue: { values: v.map(toFs) } };
+  const fields = {};
+  for (const [k, x] of Object.entries(v)) fields[k] = toFs(x);
+  return { mapValue: { fields } };
+}
+
+export async function lire(cle) {
+  const r = await fetch(docUrl(cle));
+  if (!r.ok) return null;
+  const j = await r.json();
+  return fromFs(j.fields?.v);
+}
+
+// Le jour à Paris. Une date calculée en UTC tombe la veille dès 1 h du matin
+// en hiver, et un rappel « demain » afficherait les tâches d'après-demain.
+export const jourParis = (decalage = 0) =>
+  new Intl.DateTimeFormat("fr-CA", {
+    timeZone: "Europe/Paris", year: "numeric", month: "2-digit", day: "2-digit",
+  }).format(new Date(Date.now() + decalage * 86400000));
+
+// L'heure murale à Paris, en minutes depuis minuit.
+export const minutesParis = () => {
+  const [h, m] = new Intl.DateTimeFormat("fr-FR", {
+    timeZone: "Europe/Paris", hour: "2-digit", minute: "2-digit", hour12: false,
+  }).format(new Date()).split(":");
+  return Number(h) * 60 + Number(m);
+};
+
+// Une tâche « tombe » un jour donné si elle y est planifiée (`scheduledFor`)
+// ou si elle a été poussée dans la journée à la main (`todayFor`). Les deux
+// existent côté application et ne veulent pas dire la même chose.
+const tombeLe = (t, jour) => t.scheduledFor === jour || t.todayFor === jour;
+
+const liste = (taches, max = 6) => {
+  const noms = taches.slice(0, max).map(t => "• " + String(t.title || "").trim()).filter(x => x.length > 2);
+  const reste = taches.length - noms.length;
+  return noms.join("\n") + (reste > 0 ? `\n• … et ${reste} autre${reste > 1 ? "s" : ""}` : "");
+};
+
+// Rend { titre, corps } — le titre sert de ligne de tête à la notification,
+// le corps est le même texte que renvoie /api/rappel.
+export async function texteRappel(quand) {
+  const soir = quand === "soir";
+  const [routines, taches] = await Promise.all([lire("personalRoutines"), lire("tasks")]);
+
+  const aujourdhui = jourParis(0);
+  const demain = jourParis(1);
+  const ouvertes = (Array.isArray(taches) ? taches : []).filter(t => t && !t.done);
+
+  const morceaux = [];
+  // La routine d'abord : le rappel EST la douaa, le reste n'est qu'un bonus.
+  const r = (routines || {})[soir ? "evening" : "morning"] || {};
+  if (r.active && String(r.content || "").trim()) morceaux.push(String(r.content).trim());
+
+  // Le matin : ce qui tombe aujourd'hui, puis ce qui traîne. Le soir : ce qui
+  // tombe demain — un rappel la veille laisse le temps de s'organiser, ce
+  // qu'un rappel le jour même ne fait pas.
+  if (soir) {
+    const dem = ouvertes.filter(t => tombeLe(t, demain));
+    if (dem.length) morceaux.push(`Demain (${dem.length}) :\n${liste(dem)}`);
+  } else {
+    const auj = ouvertes.filter(t => tombeLe(t, aujourdhui));
+    if (auj.length) morceaux.push(`Aujourd'hui (${auj.length}) :\n${liste(auj)}`);
+    const retard = ouvertes.filter(t => t.scheduledFor && t.scheduledFor < aujourdhui);
+    if (retard.length) morceaux.push(`En retard (${retard.length}) :\n${liste(retard, 3)}`);
+  }
+
+  const vide = soir ? "Rien de prévu demain." : "Rien de prévu aujourd'hui.";
+  return {
+    titre: soir ? "Ce soir" : "Ce matin",
+    corps: morceaux.length ? morceaux.join("\n\n") : vide,
+  };
+}
