@@ -185,17 +185,51 @@ function decouperSessions(stades, durees) {
   let courante = null;
   for (let i = 0; i < stades.length; i++) {
     if (AU_LIT.test(stades[i])) {
-      courante = { auLit: parseDureeTexte(durees[i]), lignes: [] };
+      courante = { auLit: parseDureeTexte(durees[i]), lignes: [], index: [i] };
       sessions.push(courante);
       continue;
     }
-    if (!courante) { courante = { auLit: null, lignes: [] }; sessions.push(courante); }
+    if (!courante) { courante = { auLit: null, lignes: [], index: [] }; sessions.push(courante); }
     courante.lignes.push([stades[i], durees[i]]);
+    courante.index.push(i);
   }
   return sessions;
 }
 
-function parseSleepListes(stagesRaw, dureesRaw) {
+// ─── L'heure du coucher et celle du réveil ─────────────────────────────────
+// Ce que le raccourci envoie des stades ne porte aucune heure : « Core »,
+// « Deep », et une durée. On ne peut donc pas savoir À QUELLE HEURE la nuit
+// a commencé — or c'est précisément la mesure qui donne les liens les plus
+// nets chez Nour (« se coucher tard = prières manquées »).
+//
+// La parade est la même que pour les durées : deux listes parallèles de
+// plus, les dates de début et de fin de chaque échantillon. Elles sont
+// FACULTATIVES — le raccourci d'aujourd'hui ne les envoie pas et tout
+// continue de marcher sans. Le jour où elles arrivent, on prend le début le
+// plus tôt et la fin la plus tardive de la DERNIÈRE session, c'est-à-dire
+// de la nuit qui vient de s'achever.
+function datesDeLaNuit(nuit, debRaw, finRaw, nLignes) {
+  const lignes = t => String(t || "").split(/\r?\n/).map(x => x.trim()).filter(Boolean);
+  const debs = lignes(debRaw), fins = lignes(finRaw);
+  if (debs.length !== nLignes || fins.length !== nLignes) return { start: null, end: null };
+
+  const lire = (t) => {
+    const d = new Date(String(t).replace(" ", "T"));
+    return isNaN(d) ? null : d;
+  };
+  let premier = null, dernier = null;
+  for (const i of nuit.index) {
+    const a = lire(debs[i]), b = lire(fins[i]);
+    if (a && (!premier || a < premier)) premier = a;
+    if (b && (!dernier || b > dernier)) dernier = b;
+  }
+  return {
+    start: premier ? premier.toISOString() : null,
+    end: dernier ? dernier.toISOString() : null,
+  };
+}
+
+function parseSleepListes(stagesRaw, dureesRaw, debRaw, finRaw) {
   const lignes = t => String(t || "").split(/\r?\n/).map(x => x.trim()).filter(Boolean);
   const stades = lignes(stagesRaw), durees = lignes(dureesRaw);
   if (!stades.length || !durees.length) return null;
@@ -220,12 +254,13 @@ function parseSleepListes(stagesRaw, dureesRaw) {
     minutes += d;
   }
   if (!lues) return null;
+  const quand = datesDeLaNuit(nuit, debRaw, finRaw, stades.length);
   return {
     minutes: Math.round(minutes),
     eveilMin: Math.round(eveil),
     auLitMin: nuit.auLit != null ? Math.round(nuit.auLit) : null,
     sessions: sessions.length,
-    start: null, end: null, samples: lues,
+    start: quand.start, end: quand.end, samples: lues,
   };
 }
 
@@ -309,7 +344,8 @@ export default async function handler(req, res) {
   // Deux lectures possibles, dans l'ordre : les horodatages s'il y en a
   // (format d'un autre téléphone, ou d'un raccourci amélioré plus tard),
   // sinon les deux listes parallèles stades + durées.
-  const sleep = parseSleep(body.sleepRaw) || parseSleepListes(body.sleepRaw, body.sleepDur);
+  const sleep = parseSleep(body.sleepRaw)
+             || parseSleepListes(body.sleepRaw, body.sleepDur, body.sleepDeb, body.sleepFin);
   const sleepMin = parseDuration(body.sleepMin) ?? (sleep ? sleep.minutes : null);
 
   const entry = {
