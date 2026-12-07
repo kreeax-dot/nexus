@@ -21,11 +21,14 @@
 // mais s'endort si le dépôt reste inactif soixante jours. Les deux tirent sur
 // la même adresse : le premier qui arrive envoie, l'autre ne fait rien.
 
-// `web-push` est un module CommonJS : il n'a pas d'export par défaut au
-// sens des modules ES, et `import webpush from "web-push"` échoue au
-// chargement. On passe par createRequire, qui le charge tel quel.
-import { createRequire } from "node:module";
-const webpush = createRequire(import.meta.url)("web-push");
+// `web-push` est un module CommonJS : il n'expose pas d'export par défaut
+// au sens des modules ES, donc `import webpush from "web-push"` échoue au
+// chargement. L'import d'espace de noms, lui, fonctionne — et il reste
+// STATIQUE, ce qui compte : Vercel lit les imports pour savoir quoi
+// embarquer dans la fonction. Un `createRequire` marchait en local et
+// donnait « Cannot find module 'web-push' » une fois déployé, parce que
+// l'analyseur ne voyait pas la dépendance.
+import * as webpush from "web-push";
 import { docUrl, fromFs, toFs, jourParis, minutesParis, texteRappel } from "./_rappel-texte.js";
 
 // Publique par conception : elle part dans le navigateur de toute façon.
