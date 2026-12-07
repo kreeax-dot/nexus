@@ -204,6 +204,13 @@ demander** à la première ouverture (`0302`, choisi par Nour) et se change
 dans Moi → Sécurité. Face ID passe par WebAuthn, proposé une seule fois
 après le premier code juste, et uniquement si le téléphone sait le faire.
 
+Le code n'est **pas redemandé avant deux heures** (`REPIT_MS`) : Growth
+s'ouvre dix fois par jour — cocher une habitude, ajouter une tâche — et un
+code à chaque fois est exactement ce qui fait qu'on arrête d'ouvrir une
+application. Le verrou protège contre un téléphone qui change de mains, pas
+contre son propriétaire. Une date d'ouverture située dans le futur (horloge
+reculée) est refusée, sinon elle ouvrirait pour l'éternité.
+
 Trois choses à ne pas défaire :
 
 - **Il échoue toujours OUVERT.** Si `localStorage` est indisponible, il n'y
@@ -247,6 +254,59 @@ les remplissait pas, et le vrai debrief (cinq notes, texte libre, analyse)
 vit dans l'onglet Soir depuis le 6 décembre : deux endroits pour écrire la
 même chose, c'est un endroit où l'on n'écrit jamais. Les anciennes valeurs
 restent dans `journal`, rien n'est effacé.
+
+## Les notifications (vraies, sans Raccourcis)
+
+Moi → Notifications → un bouton. Depuis iOS 16.4 une application web peut
+recevoir des notifications **à condition d'avoir été ajoutée à l'écran
+d'accueil** — dans Safari, `window.Notification` n'existe même pas. L'écran
+le dit au lieu d'afficher un bouton qui ne marcherait pas.
+
+Les pièces :
+
+- **`public/sw.js`** — le service worker. Il ne met **rien** en cache, et
+  c'est volontaire : un service worker qui sert une vieille version est la
+  première cause de « j'ai corrigé le bug mais il est toujours là ».
+- **`api/push-subscribe.js`** — garde l'abonnement dans le document `push`.
+  **Seul le serveur écrit ce document** : chaque document est réécrit en
+  entier ici, donc deux onglets qui s'inscrivent en même temps s'effaceraient.
+  Il est dans `DATA_KEYS` pour que la sauvegarde le ramasse, mais l'app ne
+  l'ouvre jamais en `useFS`.
+- **`api/push.js`** — l'envoi. `?slot=matin|soir`, `?auto=1` (décide d'après
+  l'heure de Paris), `?test=1` (jeton exigé).
+- **`api/_rappel-texte.js`** — la formulation, partagée avec `/api/rappel`.
+
+Trois décisions à ne pas défaire :
+
+- **Deux planificateurs, et c'est voulu.** Vercel (`vercel.json`) déclenche à
+  heure fixe mais avec jusqu'à une heure de retard en gratuit, et compte en
+  UTC — donc décale d'une heure l'été. GitHub Actions
+  (`.github/workflows/rappels.yml`) passe tous les quarts d'heure et vise
+  l'heure de Paris, donc tombe juste, mais **GitHub endort une planification
+  dont le dépôt est resté soixante jours sans activité**. Les deux tirent sur
+  la même adresse.
+- **Un envoi par jour et par créneau**, noté dans `push.envoyes`. C'est ce
+  dédoublonnage qui permet les deux planificateurs — le premier arrivé
+  envoie, l'autre ne fait rien.
+- **`/api/push` n'a pas de jeton, sauf `test`.** Elle ne peut écrire qu'aux
+  appareils déjà inscrits, et une seule fois par jour : un inconnu qui la
+  trouverait ne pourrait que déclencher, à l'heure prévue, la notification
+  qui partait de toute façon. Un jeton obligerait à le confier aussi à GitHub
+  Actions — un secret de plus à poser et à perdre, pour empêcher ce qui n'est
+  pas une nuisance.
+
+`VAPID_PRIVATE_KEY` est sur Vercel (production) et n'est **pas** dans le
+dépôt. La clé publique, elle, est en dur dans `src/App.jsx` et dans
+`api/push.js` : c'est son rôle, elle ne permet que de recevoir.
+
+`web-push` doit être importé en **espace de noms statique**
+(`import * as webpush from "web-push"`). C'est un module CommonJS sans export
+par défaut, et un `createRequire` marche en local puis donne « Cannot find
+module 'web-push' » une fois déployé : Vercel lit les imports pour savoir
+quoi embarquer, et ne voit pas un require résolu à l'exécution.
+
+Les heures (7 h 30 / 21 h 30) sont dans `CRENEAUX` (`api/push.js`) et dans
+`vercel.json`. **Les trois endroits doivent concorder.**
 
 ## `/api/rappel` — le texte d'une notification
 
