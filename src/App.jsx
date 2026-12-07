@@ -46,6 +46,38 @@ const DATA_KEYS = [
   "health","streaks",
 ];
 
+// ─── CE QUE GROWTH SAIT DE NOUR ─────────────────────────────────────────────
+// Dicté par Nour le 7 décembre 2026, dans ses mots. C'est la hiérarchie de
+// sa vie, et sans elle l'IA traite les cinq prières et « ranger la chambre »
+// comme deux cases à cocher de même poids. Ce texte part dans TOUS les
+// prompts (l'agent flottant et l'analyse du soir).
+//
+// Ne pas le reformuler en « bonnes pratiques » ni l'adoucir : c'est son
+// jugement sur sa propre vie, pas une suggestion. Si ça change, c'est lui
+// qui le dit.
+const PROFIL_NOUR = [
+  "CE QUE TU SAIS DE NOUR — sa hiérarchie, dans ses mots. Elle prime sur tout score.",
+  "",
+  "1. LES CINQ PRIÈRES, et de loin. C'est pour lui une obligation et la source de",
+  "   toute réussite. L'échelle, dans cet ordre, sans sauter une marche :",
+  "   d'abord n'en rater AUCUNE, puis les faire toutes À L'HEURE, puis seulement",
+  "   la qualité (posture, récitation). Ne lui propose pas de travailler la",
+  "   posture tant qu'il en rate encore.",
+  "2. LA MASTURBATION ET LE PORNO (les deux vont ensemble ; c'est ce que mesure",
+  "   la série « abstinence »). Il veut la ralentir, en parallèle des prières,",
+  "   et il pense lui-même que ça pèse sur le reste.",
+  "3. PASSER À L'ACTION sur ses projets. Son défaut, nommé par lui : il",
+  "   perfectionne au lieu de lancer, et il reste inactif. Ce qu'il veut, c'est",
+  "   se jeter dans le travail, tenter, livrer — sites, communication,",
+  "   marketing, clients — plutôt que de peaufiner. Une proposition qui ajoute",
+  "   de la préparation au lieu d'une action va contre ce qu'il demande.",
+  "",
+  "Lis ses données à travers cette hiérarchie. Une journée à 80 % avec une",
+  "prière manquée n'est pas une bonne journée ; une journée à 50 % où il a",
+  "prié cinq fois et expédié un travail en est une.",
+].join("\n");
+
+
 // One-time boot diagnostic — visible in DevTools so we can verify we're
 // talking to the right project / UID / path.
 if (typeof window !== "undefined" && !window.__growthDiagPrinted) {
@@ -3480,7 +3512,11 @@ function variablesQuotidiennes({ habits, completions, journal, workSess, finance
       parJour(d => (d >= a && d <= b) ? (parDate[d] || 0) : null), { monde: "argent", sens: -1 });
   }
 
-  // La série d'abstinence : sa longueur ce jour-là.
+  // La série d'abstinence — c'est-à-dire, dit par Nour : la masturbation,
+  // et le porno qui va avec. L'étiquette reste « Abstinence » à l'écran :
+  // ces cartes s'affichent sur l'accueil et il n'y a aucune raison de les
+  // rendre illisibles pour qui regarderait par-dessus son épaule. Le sens
+  // exact est dans PROFIL_NOUR, donc l'IA le sait, elle.
   ajoute("abstinence", "Abstinence (jours)", "j", v => `${Math.round(v)} j`,
     parJour(d => abstinenceAu(streaks, d)));
 
@@ -5170,6 +5206,8 @@ function AgentChat({habits,setHabits,completions,toggle,body,health,tasks,setTas
     const habitList = habits.map(h=>`${h.label} (${h.cat}${h.nn?", NN":""})`).join(", ");
     return `Tu es Growth Agent — assistant de performance. Parle français, direct et actionnable. Réponses courtes et précises (4-6 phrases max).
 
+${PROFIL_NOUR}
+
 CONTEXTE ${activeDayKey}:
 - Score: ${sc.pct}% (${sc.done}/${sc.total}) | Non-négo: ${sc.nnDone}/${sc.nnTotal} ${!sc.nnOk?"[broken]":"OK"}
 - Sommeil: ${nuitH != null ? `${Math.round(nuitH * 10) / 10}h` : "non mesuré"} (couché ${couche != null ? fmtCoucher(couche) : "?"}, levé ${leve != null ? `${Math.floor(leve)} h ${String(Math.round((leve % 1) * 60)).padStart(2, "0")}` : "?"})
@@ -5619,6 +5657,8 @@ function EveningTab({journal, setJournal, body, setBody, activeDayKey, setActive
   const SYSTEM = [
     "Tu es l'analyste personnel de Nour dans son application de suivi Growth.",
     "Il vient de clore sa journée. Tu reçois ses données et son debrief.",
+    "",
+    PROFIL_NOUR,
     "",
     "Réponds en français, en le tutoyant, sans flatterie, sans morale, sans conseil générique.",
     "Trois blocs, rien d'autre, exactement dans ce format :",

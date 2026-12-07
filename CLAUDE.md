@@ -538,6 +538,32 @@ habitudes) n'est pas touché : il compare les HABITUDES d'un mois à l'autre.
 Le récap, lui, met côte à côte les quatre mondes — c'est ce que Nour
 demandait (« est-ce que mon sommeil a de l'impact fort sur mon travail »).
 
+## Ce que Growth sait de Nour (`PROFIL_NOUR`, dans `src/App.jsx`)
+
+Dicté par Nour le 7 décembre 2026, dans ses mots. Ce texte part dans **tous**
+les prompts — l'agent flottant et l'analyse du soir. Sans lui, l'IA traite
+« les cinq prières » et « ranger la chambre » comme deux cases de même poids.
+
+Sa hiérarchie, dans l'ordre :
+
+1. **Les cinq prières, et de loin.** Obligation, et pour lui la source de
+   toute réussite. L'échelle, sans sauter de marche : n'en rater aucune →
+   toutes à l'heure → seulement ensuite la qualité (posture, récitation).
+   Ne pas lui proposer de travailler la posture tant qu'il en rate.
+2. **La masturbation et le porno** (les deux vont ensemble). C'est ce que
+   mesure la série « abstinence » — l'étiquette reste neutre à l'écran parce
+   que la carte est sur l'accueil, mais l'IA, elle, sait de quoi il s'agit.
+   Il veut la ralentir en parallèle des prières, et pense lui-même que ça
+   pèse sur le reste.
+3. **Passer à l'action sur ses projets.** Son défaut, nommé par lui : il
+   perfectionne au lieu de lancer, et reste inactif. Ce qu'il veut, c'est se
+   jeter dans le travail — sites, communication, marketing, clients —
+   plutôt que peaufiner. Une proposition qui ajoute de la préparation au
+   lieu d'une action va contre ce qu'il demande.
+
+Ne pas reformuler ce texte en « bonnes pratiques » ni l'adoucir : c'est son
+jugement sur sa propre vie. S'il change, c'est lui qui le dira.
+
 ## Les compteurs de série (`streaks`)
 
 `{abstinence: {debut, chutes:[dates]}}`. On stocke **la liste des chutes, pas
