@@ -937,288 +937,13 @@ function useFocusTimer(setWorkSess) {
   return { state, elapsedSec, start, stop, updateMeta, adjustElapsed };
 }
 
-// ═══════════════════════════════════════════════════════════════════════════════
-// ROOT
-// ═══════════════════════════════════════════════════════════════════════════════
-export default function App() {
-  const [tab, setTab] = useState("today");
-  // L'assistant s'ouvre depuis la barre du bas, donc son état vit ici.
-  const [agentOpen, setAgentOpen] = useState(false);
-  const [habits,      setHabits,     h_rdy, h_sync, h_source] = useFS("habits", DEFAULT_HABITS);
-  const [completions, setComp,       c_rdy]  = useFS("completions", {});
-  const [tasks,       setTasks,      t_rdy]  = useFS("tasks",       []);
-  const [projects,    setProjects,   pr_rdy] = useFS("projects",    []);
-  const [body,        setBody,       b_rdy]  = useFS("body",        {});
-  const [workSess,    setWorkSess,   w_rdy]  = useFS("work",        []);
-  const [journal,     setJournal,    j_rdy]  = useFS("journal",     {});
-  const [profile,     setProfile,    p_rdy]  = useFS("profile",     {weight:"",age:"",goal:""});
-  const [sportLog,    setSportLog,   sl_rdy] = useFS("sports",      []);
-  const [goals,       setGoals,      g_rdy]  = useFS("goals",       []);
-  const [activeDayKey,setActiveDayKey,adk_rdy]= useFS("activeDay",  todayStr());
-  // Personal morning/evening routines — purely informational, never feeds score/analytics.
-  const [persRoutines,setPersRoutines,prr_rdy]= useFS("personalRoutines", {
-    morning: {active:false, content:""},
-    evening: {active:false, content:""},
-    done:    {morning:{}, evening:{}},
-  });
-  // Free-form notes / projects — a thinking space. Not tasks, not habits, never scored.
-  const [notes, setNotes, nt_rdy] = useFS("notes", []);
-  // Personal finance — transactions {id, type:"income"|"expense", amount, category, date, note}
-  const [finance, setFinance, fin_rdy] = useFS("finance", []);
-  // Les compteurs « depuis combien de jours » : on stocke la date de départ
-  // et la liste des ruptures, jamais le compteur lui-même — il se recalcule.
-  // Le document est une map pour pouvoir en accueillir d'autres plus tard
-  // sans migration.
-  const [streaks, setStreaks, str_rdy] = useFS("streaks", {abstinence:{debut:null, chutes:[]}});
-  // Les mesures de la montre, déposées par /api/health. L'application ne les
-  // écrit JAMAIS — elle ne fait que les lire. C'est ce qui garantit qu'une
-  // écriture de l'app ne peut pas effacer une nuit enregistrée par le
-  // raccourci (useFS réécrit le document entier, sans fusion).
-  const [health] = useFS("health", {});
 
-  const ready = h_rdy && c_rdy && t_rdy && pr_rdy && b_rdy && w_rdy && j_rdy && p_rdy && sl_rdy && g_rdy && adk_rdy && prr_rdy && nt_rdy && fin_rdy && str_rdy;
-
-  const nHabits = useMemo(()=> (habits||[]).map(h => ({...h, cat: normCat(h.cat)})), [habits]);
-
-  // Data cutoff — everything before this date is treated as "no data".
-  // Prevents false-negative stats on days the app wasn't being used.
-  const dataStartDate = profile?.dataStartDate || "";
-
-  const score = useCallback((dk) => {
-    // Before the data-cutoff → act as if the user simply wasn't tracking.
-    if (dataStartDate && dk < dataStartDate) {
-      return {pct:0,done:0,total:0,nnOk:true,nnDone:0,nnTotal:0};
-    }
-    const comp = completions[dk] || {};
-    const applicable = nHabits.filter(h => countsOn(h, dk, completions));
-    if (!applicable.length) return {pct:0,done:0,total:0,nnOk:true,nnDone:0,nnTotal:0};
-    // ─── WEIGHTED SCORE (internal) ─────────────────────────────────────────────
-    // Non-negotiables count double so that missing one drops the score harder
-    // and completing one lifts it more. No cap — score is a free 0–100%.
-    // UI-facing counts (done / total / nnDone / nnTotal) remain raw integers so
-    // existing labels and rendering stay identical — the weighting is purely
-    // internal to the percentage.
-    const weightOf = h => h.nn ? 2 : 1;
-    const totalWeight = applicable.reduce((s,h) => s + weightOf(h), 0);
-    const doneWeight  = applicable.reduce((s,h) => s + (comp[h.id] ? weightOf(h) : 0), 0);
-    const pct = totalWeight ? Math.round((doneWeight / totalWeight) * 100) : 0;
-    // Raw counts kept for UI compatibility (badges, "x/y" strings, NN hero card).
-    const done = applicable.filter(h=>comp[h.id]).length;
-    const nn = applicable.filter(h=>h.nn);
-    const nnDone = nn.filter(h=>comp[h.id]).length;
-    const nnBroken = nn.length > 0 && nnDone < nn.length;
-    return {pct,done,total:applicable.length,nnOk:!nnBroken,nnDone,nnTotal:nn.length};
-  }, [nHabits, completions, dataStartDate]);
-
-  const habitRate = useCallback((habit, windowDays=30, endKey=todayStr()) => {
-    const id = habit.id;
-    const firstDates = Object.keys(completions).filter(dk => completions[dk]?.[id]).sort();
-    if (!firstDates.length) return {rate:0,done:0,total:0,firstSeen:null};
-    const first = firstDates[0];
-    const windowStart = addDays(endKey, -(windowDays-1));
-    const start = first > windowStart ? first : windowStart;
-    const totalDaysInRange = diffDays(start, endKey) + 1;
-    let applicable = 0, done = 0;
-    for (let i = 0; i < totalDaysInRange; i++) {
-      const dk = addDays(start, i);
-      if (!countsOn(habit, dk, completions)) continue;
-      applicable++;
-      if (completions[dk]?.[id]) done++;
-    }
-    const rate = applicable ? Math.round((done / applicable) * 100) : 0;
-    return {rate, done, total:applicable, firstSeen:first};
-  }, [completions]);
-
-  // Rate over an explicit date-range. Denominator = every day in the range
-  // where the habit was ACTIVE (createdAt + activeRanges + frequency rule),
-  // NOT only days from first completion onward. A habit completed once in a
-  // 7-day active window is therefore 1/7 ≈ 14 %, not 100 %.
-  // Legacy habits with no createdAt are treated as having existed for the
-  // whole range (isApplicable returns true since the createdAt gate is
-  // skipped when the field is absent).
-  const habitRateRange = useCallback((habit, dayKeys) => {
-    if (!dayKeys.length) return {rate:0,done:0,total:0,firstSeen:null};
-    const id = habit.id;
-    // firstSeen is kept ONLY for the "depuis X" display — never used to clamp the denominator.
-    const firstDates = Object.keys(completions).filter(dk => completions[dk]?.[id]).sort();
-    const firstSeen = firstDates[0] || null;
-    let applicable = 0, done = 0;
-    for (const dk of dayKeys) {
-      if (dataStartDate && dk < dataStartDate) continue; // respect analytics cutoff
-      if (!countsOn(habit, dk, completions)) continue;   // respecte createdAt, pause et rythme
-      applicable++;
-      if (completions[dk]?.[id]) done++;
-    }
-    const rate = applicable ? Math.round((done / applicable) * 100) : 0;
-    return {rate, done, total:applicable, firstSeen};
-  }, [completions, dataStartDate]);
-
-  // Lifetime rate — from the habit's creation (or first completion) up to a
-  // given end date. Used as a fallback for deactivated habits with no active
-  // days in the current period: they STILL appear in analytics with their
-  // historical performance instead of vanishing into a "—".
-  const habitLifetimeRate = useCallback((habit, endKey) => {
-    if (!habit) return {rate:0,done:0,total:0,firstSeen:null};
-    const id = habit.id;
-    const firstDates = Object.keys(completions).filter(dk => completions[dk]?.[id]).sort();
-    const firstSeen = firstDates[0] || null;
-    const start = habit.createdAt || firstSeen;
-    if (!start) return {rate:0,done:0,total:0,firstSeen:null};
-    const span = Math.max(0, diffDays(start, endKey)) + 1;
-    let applicable = 0, done = 0;
-    for (let i = 0; i < span; i++) {
-      const dk = addDays(start, i);
-      if (dataStartDate && dk < dataStartDate) continue;
-      if (!countsOn(habit, dk, completions)) continue;
-      applicable++;
-      if (completions[dk]?.[id]) done++;
-    }
-    const rate = applicable ? Math.round((done / applicable) * 100) : 0;
-    return {rate, done, total:applicable, firstSeen};
-  }, [completions, dataStartDate]);
-
-  const toggle = useCallback((id, dk) => {
-    const k = dk || activeDayKey;
-    setComp(prev => ({...prev, [k]: {...(prev[k]||{}), [id]: !(prev[k]||{})[id]}}));
-  }, [activeDayKey, setComp]);
-
-  // Global focus timer — persists across tab navigation AND refresh (localStorage-backed).
-  const focusTimer = useFocusTimer(setWorkSess);
-
-  if (!ready) return (
-    <div style={{minHeight:"100vh",background:C.bg,display:"flex",alignItems:"center",justifyContent:"center",flexDirection:"column",gap:14,fontFamily:FONT}}>
-      <Logo size={48}/>
-      <div style={{color:C.text3,fontSize:11,letterSpacing:3,fontWeight:700,marginTop:4}}>GROWTH</div>
-      <div style={{width:24,height:24,border:`2px solid ${C.gold}`,borderTopColor:"transparent",borderRadius:"50%",animation:"sp 1s linear infinite"}}/>
-      <style>{`@keyframes sp{to{transform:rotate(360deg)}}`}</style>
-    </div>
-  );
-
-  const todayScore = score(activeDayKey);
-
-  const shared = {
-    habits:nHabits, setHabits, completions, setComp, toggle, score, habitRate, habitRateRange, habitLifetimeRate,
-    tasks, setTasks, projects, setProjects, body, setBody,
-    workSess, setWorkSess, journal, setJournal, profile, setProfile,
-    sportLog, setSportLog, goals, setGoals,
-    activeDayKey, setActiveDayKey, setTab,
-    focusTimer,
-    persRoutines, setPersRoutines,
-    notes, setNotes,
-    finance, setFinance,
-    streaks, setStreaks,
-    health,
-  };
-
-  return (
-    <div className="growth-app">
-      <aside className="growth-side">
-        <div style={{display:"flex",alignItems:"center",gap:10,padding:"4px 8px 22px"}}>
-          <Logo size={32}/>
-          <div style={{fontWeight:800,fontSize:19,letterSpacing:-0.6,color:C.text}}>Growth</div>
-        </div>
-        {TABS.map(t=>{
-          const on = tab===t.id;
-          return (
-            <button key={t.id} onClick={()=>setTab(t.id)} className="growth-side-tab" style={{
-              background: on ? `linear-gradient(90deg, ${C.green}14, transparent 80%)` : "transparent",
-              color: on ? C.green : C.text2,
-              boxShadow: on ? `inset 2px 0 0 ${C.green}` : "inset 2px 0 0 transparent",
-            }}>
-              <Icon name={t.icon} size={17}/>
-              <span style={{fontSize:13,fontWeight:on?600:500,letterSpacing:-0.1}}>{t.l}</span>
-            </button>
-          );
-        })}
-        <div style={{flex:1}}/>
-        <div style={{padding:"14px 12px",fontSize:11,color:C.text4,borderTop:`1px solid ${C.border}`,marginTop:8}}>
-          <div style={{marginBottom:6,fontWeight:600,letterSpacing:0.6,textTransform:"uppercase",fontSize:11,color:C.text3}}>Score du jour</div>
-          <div style={{fontSize:28,fontWeight:800,color:todayScore.nnOk?C.green:C.red,letterSpacing:-0.6,textShadow:todayScore.nnOk?`0 0 24px ${C.green}55`:"none"}}>{todayScore.pct}%</div>
-          <div style={{fontSize:11,color:C.text3,marginTop:2,fontWeight:500}}>{todayScore.done}/{todayScore.total} complétés</div>
-        </div>
-      </aside>
-
-      <div className="growth-column">
-        {/* Plus de barre en haut. Elle floutait le contenu qui passait
-            dessous et coupait l'aurore en deux à l'endroit exact où elle
-            doit être la plus vive. Le nom et le score qu'elle portait sont
-            déjà dans le héros, en plus grand : la barre ne disait rien de
-            neuf et coûtait une bande de vingt pixels sur chaque page. */}
-
-        <main className="growth-main">
-          {/* Connection banner — adapts to the actual error state.
-              • source === "error" → Firestore REFUSED the read (rules / network).
-                Tell the user EXACTLY what to do.
-              • !h_sync (still loading) → spinner banner, writes blocked.
-              • otherwise → app is fully connected, no banner. */}
-          {h_source === "error" ? (
-            <div style={{
-              background:`linear-gradient(135deg, ${C.red}22, ${C.red}0a)`,
-              border:`1px solid ${C.red}66`, borderRadius:12,
-              padding:"12px 14px", marginBottom:14,
-              fontSize:12, color:C.text, fontWeight:500,
-              display:"flex", alignItems:"flex-start", gap:10,
-            }}>
-              <Icon name="alert" size={16} color={C.red} style={{flexShrink:0,marginTop:1}}/>
-              <div style={{lineHeight:1.55,minWidth:0}}>
-                <div style={{fontWeight:700,color:C.red,marginBottom:4}}>Accès Firestore refusé (permission-denied)</div>
-                <div style={{color:C.text2}}>
-                  Tes données sont intactes côté serveur — c'est l'<b>accès</b> qui est bloqué par les règles de sécurité.
-                  Va sur <span style={{color:C.gold,fontWeight:700}}>console.firebase.google.com</span> → projet <b>nexus-3ffb3</b> →
-                  Firestore → onglet <b>Rules</b>, et autorise <code style={{background:C.bg2,padding:"1px 5px",borderRadius:4,fontSize:11}}>users/ndz_nexus/data/{`{key}`}</code>.
-                  Aucune écriture ne sera tentée tant que ce n'est pas réglé.
-                </div>
-              </div>
-            </div>
-          ) : !h_sync ? (
-            <div style={{
-              background:`linear-gradient(135deg, ${C.gold}18, ${C.gold}08)`,
-              border:`1px solid ${C.gold}55`, borderRadius:12,
-              padding:"10px 14px", marginBottom:14,
-              fontSize:12, color:C.gold, fontWeight:600,
-              display:"flex", alignItems:"center", gap:10,
-            }}>
-              <div style={{width:14,height:14,border:`2px solid ${C.gold}`,borderTopColor:"transparent",borderRadius:"50%",animation:"sp 1s linear infinite",flexShrink:0}}/>
-              <div style={{lineHeight:1.45}}>
-                Synchronisation Cloud en cours — mode lecture seule, tes données ne risquent rien.
-              </div>
-            </div>
-          ) : null}
-          {tab==="today"   && <TodayTab {...shared}/>}
-          {tab==="tasks"   && <TasksTab {...shared}/>}
-          {tab==="jardin"  && <GardenTab {...shared}/>}
-          {tab==="soir"    && <EveningTab key={activeDayKey} {...shared}/>}
-          {tab==="analyse" && <AnalyseTab {...shared}/>}
-          {tab==="me"      && <MeTab {...shared}/>}
-        </main>
-
-        <nav className="growth-bottom" aria-label="Navigation principale">
-          <div className="growth-bottom-inner">
-            {TABS_BAS.map(t=>(
-              <Fragment key={t.id}>
-                {/* Pas d'étiquette sous l'icône : à cette taille elle se
-                    coupait (« Tâc… », « Ana… »), ce qui est pire que pas de
-                    texte du tout. Le nom reste lu par les lecteurs d'écran et
-                    s'affiche au survol. */}
-                <button onClick={()=>setTab(t.id)}
-                  className={`growth-bottom-tab ${tab===t.id?"on":""}`}
-                  aria-label={t.l} title={t.l}
-                  aria-current={tab===t.id?"page":undefined}>
-                  <span className="growth-bottom-tab-icon"><Icon name={t.icon} size={22}/></span>
-                </button>
-              </Fragment>
-            ))}
-            {/* L'assistant a quitté la barre : tant qu'il ne sait que
-                répondre, il n'a pas sa place à côté de cinq destinations.
-                Il reste joignable depuis le bouton flottant sur grand écran,
-                et l'or qu'il occupait revient à l'onglet actif. */}
-          </div>
-        </nav>
-      </div>
-
-      {/* Global floating AI assistant — available on every page */}
-      <FloatingAgent {...shared} open={agentOpen} setOpen={setAgentOpen}/>
-
+// La feuille de style de toute l'application. Elle est un composant à part
+// parce qu'elle doit être rendue DERRIÈRE LE VERROU aussi : rendue seulement
+// dans l'écran principal, l'écran de code s'affichait sans une seule règle,
+// touches grises empilées sur fond noir. Un écran de connexion qui a l'air
+// cassé donne l'impression que l'application l'est.
+const Feuille = () => (
       <style>{`
         /* ══════════════════════════════════════════════════════════════════
            GROWTH — SYSTÈME VISUEL : NOIR + OR
@@ -1499,6 +1224,39 @@ export default function App() {
         }
         .hero-moi:active{transform:scale(.9)}
         @media (min-width:980px){ .hero-moi{display:none} }
+
+        /* ── Le verrou ────────────────────────────────────────────────────
+           Plein écran, noir, le logo et rien d'autre. Les touches font 68 px
+           de côté : on tape son code d'une main, souvent en marchant, et une
+           touche manquée fait recommencer les quatre chiffres. */
+        .verrou{position:fixed;inset:0;z-index:300;background:#000;
+          display:flex;align-items:center;justify-content:center;
+          padding:max(24px, env(safe-area-inset-top)) 24px max(24px, env(safe-area-inset-bottom));}
+        .verrou::before{content:"";position:absolute;inset:-20% -20% 40% -20%;
+          background:radial-gradient(60% 50% at 50% 0%, rgba(255,201,74,.16), transparent 70%);
+          pointer-events:none;}
+        .verrou-boite{position:relative;display:flex;flex-direction:column;align-items:center;gap:0;width:100%;max-width:300px}
+        .verrou-titre{font-size:22px;font-weight:800;letter-spacing:-.6px;color:#fff;margin-top:16px}
+        .verrou-sous{font-size:13px;color:rgba(255,255,255,.45);margin-top:4px}
+        .verrou-err{font-size:12px;color:#FF6B6B;margin-top:12px;text-align:center;line-height:1.45}
+        .verrou-points{display:flex;gap:16px;margin:28px 0 34px}
+        .verrou-points span{width:13px;height:13px;border-radius:999px;
+          border:1.5px solid rgba(255,255,255,.28);transition:all .16s}
+        .verrou-points span.plein{background:rgb(255,201,74);border-color:rgb(255,201,74);
+          box-shadow:0 0 14px rgba(255,201,74,.55)}
+        .verrou-points.faux{animation:secoue .42s}
+        @keyframes secoue{10%,90%{transform:translateX(-3px)}30%,70%{transform:translateX(6px)}50%{transform:translateX(-6px)}}
+        .verrou-pave{display:grid;grid-template-columns:repeat(3,68px);gap:16px;justify-content:center}
+        .verrou-pave button{width:68px;height:68px;border-radius:999px;border:1px solid rgba(255,255,255,.10);
+          background:rgba(255,255,255,.055);color:#fff;font-family:inherit;font-size:25px;font-weight:500;
+          cursor:pointer;display:flex;align-items:center;justify-content:center;transition:transform .12s, background .12s}
+        .verrou-pave button:active{transform:scale(.93);background:rgba(255,255,255,.14)}
+        .verrou-pave button.vide{background:transparent;border-color:transparent;font-size:21px;color:rgba(255,255,255,.55)}
+        .verrou-cta{margin-top:26px;width:100%;padding:15px;border-radius:14px;border:none;font-family:inherit;
+          font-size:15px;font-weight:700;color:#1A1300;background:linear-gradient(135deg,#FFC94A,#FFC94Add);cursor:pointer}
+        .verrou-plat{margin-top:10px;width:100%;padding:13px;border-radius:14px;background:transparent;
+          border:1px solid rgba(255,255,255,.12);color:rgba(255,255,255,.6);font-family:inherit;font-size:14px;cursor:pointer}
+        @media (prefers-reduced-motion:reduce){ .verrou-points.faux{animation:none} }
 
         .hero-label{
           text-align:center;margin-top:10px;transition:color .55s linear;
@@ -1988,29 +1746,516 @@ export default function App() {
           *,*::before,*::after{animation-duration:.001ms!important;animation-iteration-count:1!important;transition-duration:.001ms!important}
         }
       `}</style>
+);
+
+// ═══════════════════════════════════════════════════════════════════════════════
+// LE VERROU — un code à quatre chiffres, et Face ID si le téléphone sait
+// ═══════════════════════════════════════════════════════════════════════════════
+//
+// CE QUE CE VERROU PROTÈGE, ET CE QU'IL NE PROTÈGE PAS. Il protège l'écran :
+// quelqu'un qui prend le téléphone en main ne lit pas le journal du soir. Il
+// ne protège PAS la base : Firestore reste ouvert à qui connaît le chemin, et
+// le dépôt est public. La vraie serrure, c'est une authentification Firebase
+// et des règles qui l'exigent ; celle-ci est une porte, pas un coffre. Ne pas
+// la présenter comme autre chose.
+//
+// Il échoue TOUJOURS OUVERT. Si `localStorage` est indisponible (navigation
+// privée, stockage plein, réglage exotique), on n'affiche pas de verrou du
+// tout. Être enfermé dehors de ses propres données serait un dégât bien pire
+// que la gêne qu'on évite.
+const PIN_CLE   = "growth_pin";
+const BIO_CLE   = "growth_bio";
+const BIO_NON   = "growth_bio_refuse";
+const PIN_DEFAUT = "0302";
+
+const ls = {
+  get(k){ try { return localStorage.getItem(k); } catch { return null; } },
+  set(k,v){ try { localStorage.setItem(k,v); return true; } catch { return false; } },
+  del(k){ try { localStorage.removeItem(k); } catch { /* rien */ } },
+};
+
+// Le code est posé à la première ouverture, sans rien demander. Nour l'a
+// voulu ainsi — « mets 0302 directement, comme ça je me casse pas la tête » —
+// et un écran « choisis un code » au tout premier lancement est précisément
+// le genre d'obstacle qui fait abandonner une application le jour où on
+// l'installe. Il se change depuis l'onglet Moi.
+const codeActuel = () => {
+  let p = ls.get(PIN_CLE);
+  if (p == null) { if (!ls.set(PIN_CLE, PIN_DEFAUT)) return null; p = PIN_DEFAUT; }
+  return p;
+};
+
+const b64 = (buf) => btoa(String.fromCharCode(...new Uint8Array(buf)));
+const deB64 = (t) => Uint8Array.from(atob(t), c => c.charCodeAt(0));
+const alea = (n) => { const a = new Uint8Array(n); crypto.getRandomValues(a); return a; };
+
+// Face ID passe par WebAuthn, qui est fait pour authentifier auprès d'un
+// SERVEUR : il signe un défi, et c'est le serveur qui vérifie la signature.
+// Ici il n'y a pas de serveur, donc on ne vérifie rien — on se contente de
+// constater que le téléphone a accepté de produire une signature, ce qui
+// n'arrive qu'après un visage ou un doigt reconnu. C'est suffisant pour
+// déverrouiller un écran, et ça ne le serait pas pour protéger un compte.
+async function bioPossible() {
+  try {
+    return !!(window.PublicKeyCredential
+      && await window.PublicKeyCredential.isUserVerifyingPlatformAuthenticatorAvailable());
+  } catch { return false; }
+}
+const bioPosee = () => !!ls.get(BIO_CLE);
+
+async function bioInscrire() {
+  const cred = await navigator.credentials.create({ publicKey: {
+    challenge: alea(32),
+    rp: { name: "Growth" },               // pas d'`id` : le domaine courant
+    user: { id: new TextEncoder().encode("ndz_nexus"), name: "ndz_nexus", displayName: "Nour" },
+    pubKeyCredParams: [{type:"public-key",alg:-7},{type:"public-key",alg:-257}],
+    authenticatorSelection: { authenticatorAttachment:"platform", userVerification:"required" },
+    attestation: "none", timeout: 60000,
+  }});
+  if (!cred) return false;
+  ls.set(BIO_CLE, b64(cred.rawId));
+  ls.del(BIO_NON);
+  return true;
+}
+
+async function bioDemander() {
+  const id = ls.get(BIO_CLE);
+  if (!id) return false;
+  const a = await navigator.credentials.get({ publicKey: {
+    challenge: alea(32),
+    allowCredentials: [{ type:"public-key", id: deB64(id) }],
+    userVerification: "required", timeout: 60000,
+  }});
+  return !!a;
+}
+
+function Verrou({ onOuvrir }) {
+  const [saisie, setSaisie]   = useState("");
+  const [faux, setFaux]       = useState(false);
+  const [etape, setEtape]     = useState("code");   // "code" | "bio"
+  const [bioOk, setBioOk]     = useState(false);
+  const [erreur, setErreur]   = useState("");
+  const posee = bioPosee();
+
+  // On ne demande au système s'il sait faire Face ID qu'une fois, et on ne
+  // touche à rien d'autre : pas de setState en cascade, pas de boucle.
+  useEffect(() => { let vivant = true;
+    bioPossible().then(v => { if (vivant) setBioOk(v); });
+    return () => { vivant = false; };
+  }, []);
+
+  const valider = (code) => {
+    if (code !== codeActuel()) {
+      setFaux(true); setSaisie("");
+      setTimeout(() => setFaux(false), 450);
+      return;
+    }
+    // Première fois avec un téléphone qui sait : on propose, une seule fois.
+    if (bioOk && !posee && !ls.get(BIO_NON)) { setEtape("bio"); return; }
+    onOuvrir();
+  };
+
+  const taper = (d) => {
+    const n = (saisie + d).slice(0, 4);
+    setSaisie(n);
+    if (n.length === 4) setTimeout(() => valider(n), 90);
+  };
+
+  const parFace = async () => {
+    setErreur("");
+    try { if (await bioDemander()) onOuvrir(); }
+    catch { setErreur("Face ID n'a pas répondu — tape ton code."); }
+  };
+
+  const activerFace = async () => {
+    setErreur("");
+    try { await bioInscrire(); onOuvrir(); }
+    catch { setErreur("Impossible d'activer Face ID ici."); ls.set(BIO_NON,"1"); onOuvrir(); }
+  };
+
+  if (etape === "bio") return (
+    <div className="verrou">
+      <div className="verrou-boite">
+        <Logo size={46}/>
+        <div className="verrou-titre">Ouvrir avec Face ID ?</div>
+        <div className="verrou-sous">Plus besoin du code à chaque ouverture. Il reste là si Face ID échoue.</div>
+        {erreur && <div className="verrou-err">{erreur}</div>}
+        <button className="verrou-cta" onClick={activerFace}>Activer Face ID</button>
+        <button className="verrou-plat" onClick={()=>{ ls.set(BIO_NON,"1"); onOuvrir(); }}>Plus tard</button>
+      </div>
+    </div>
+  );
+
+  return (
+    <div className="verrou">
+      <div className="verrou-boite">
+        <Logo size={46}/>
+        <div className="verrou-titre">Growth</div>
+        <div className="verrou-sous">Entre ton code</div>
+        <div className={`verrou-points ${faux ? "faux" : ""}`}>
+          {[0,1,2,3].map(i => <span key={i} className={saisie.length > i ? "plein" : ""}/>)}
+        </div>
+        {erreur && <div className="verrou-err">{erreur}</div>}
+        <div className="verrou-pave">
+          {[1,2,3,4,5,6,7,8,9].map(n => (
+            <button key={n} onClick={()=>taper(String(n))}>{n}</button>
+          ))}
+          <button className="vide" onClick={posee ? parFace : undefined} aria-label={posee?"Face ID":undefined}>
+            {posee ? <Icon name="shield" size={21}/> : ""}
+          </button>
+          <button onClick={()=>taper("0")}>0</button>
+          <button className="vide" onClick={()=>setSaisie(s=>s.slice(0,-1))} aria-label="Effacer">⌫</button>
+        </div>
+      </div>
     </div>
   );
 }
 
 // ═══════════════════════════════════════════════════════════════════════════════
+// ROOT
+// ═══════════════════════════════════════════════════════════════════════════════
+export default function App() {
+  // Le verrou est posé avant tout le reste. `codeActuel()` rend `null` quand
+  // le navigateur ne sait pas stocker : dans ce cas il n'y a pas de verrou.
+  const [ouvert, setOuvert] = useState(() => codeActuel() == null);
+  const [tab, setTab] = useState("today");
+  // L'assistant s'ouvre depuis la barre du bas, donc son état vit ici.
+  const [agentOpen, setAgentOpen] = useState(false);
+  const [habits,      setHabits,     h_rdy, h_sync, h_source] = useFS("habits", DEFAULT_HABITS);
+  const [completions, setComp,       c_rdy]  = useFS("completions", {});
+  const [tasks,       setTasks,      t_rdy]  = useFS("tasks",       []);
+  const [projects,    setProjects,   pr_rdy] = useFS("projects",    []);
+  const [body,        setBody,       b_rdy]  = useFS("body",        {});
+  const [workSess,    setWorkSess,   w_rdy]  = useFS("work",        []);
+  const [journal,     setJournal,    j_rdy]  = useFS("journal",     {});
+  const [profile,     setProfile,    p_rdy]  = useFS("profile",     {weight:"",age:"",goal:""});
+  const [sportLog,    setSportLog,   sl_rdy] = useFS("sports",      []);
+  const [goals,       setGoals,      g_rdy]  = useFS("goals",       []);
+  const [activeDayKey,setActiveDayKey,adk_rdy]= useFS("activeDay",  todayStr());
+  // Personal morning/evening routines — purely informational, never feeds score/analytics.
+  const [persRoutines,setPersRoutines,prr_rdy]= useFS("personalRoutines", {
+    morning: {active:false, content:""},
+    evening: {active:false, content:""},
+    done:    {morning:{}, evening:{}},
+  });
+  // Free-form notes / projects — a thinking space. Not tasks, not habits, never scored.
+  const [notes, setNotes, nt_rdy] = useFS("notes", []);
+  // Personal finance — transactions {id, type:"income"|"expense", amount, category, date, note}
+  const [finance, setFinance, fin_rdy] = useFS("finance", []);
+  // Les compteurs « depuis combien de jours » : on stocke la date de départ
+  // et la liste des ruptures, jamais le compteur lui-même — il se recalcule.
+  // Le document est une map pour pouvoir en accueillir d'autres plus tard
+  // sans migration.
+  const [streaks, setStreaks, str_rdy] = useFS("streaks", {abstinence:{debut:null, chutes:[]}});
+  // Les mesures de la montre, déposées par /api/health. L'application ne les
+  // écrit JAMAIS — elle ne fait que les lire. C'est ce qui garantit qu'une
+  // écriture de l'app ne peut pas effacer une nuit enregistrée par le
+  // raccourci (useFS réécrit le document entier, sans fusion).
+  const [health] = useFS("health", {});
+
+  const ready = h_rdy && c_rdy && t_rdy && pr_rdy && b_rdy && w_rdy && j_rdy && p_rdy && sl_rdy && g_rdy && adk_rdy && prr_rdy && nt_rdy && fin_rdy && str_rdy;
+
+  const nHabits = useMemo(()=> (habits||[]).map(h => ({...h, cat: normCat(h.cat)})), [habits]);
+
+  // Data cutoff — everything before this date is treated as "no data".
+  // Prevents false-negative stats on days the app wasn't being used.
+  const dataStartDate = profile?.dataStartDate || "";
+
+  const score = useCallback((dk) => {
+    // Before the data-cutoff → act as if the user simply wasn't tracking.
+    if (dataStartDate && dk < dataStartDate) {
+      return {pct:0,done:0,total:0,nnOk:true,nnDone:0,nnTotal:0};
+    }
+    const comp = completions[dk] || {};
+    const applicable = nHabits.filter(h => countsOn(h, dk, completions));
+    if (!applicable.length) return {pct:0,done:0,total:0,nnOk:true,nnDone:0,nnTotal:0};
+    // ─── WEIGHTED SCORE (internal) ─────────────────────────────────────────────
+    // Non-negotiables count double so that missing one drops the score harder
+    // and completing one lifts it more. No cap — score is a free 0–100%.
+    // UI-facing counts (done / total / nnDone / nnTotal) remain raw integers so
+    // existing labels and rendering stay identical — the weighting is purely
+    // internal to the percentage.
+    const weightOf = h => h.nn ? 2 : 1;
+    const totalWeight = applicable.reduce((s,h) => s + weightOf(h), 0);
+    const doneWeight  = applicable.reduce((s,h) => s + (comp[h.id] ? weightOf(h) : 0), 0);
+    const pct = totalWeight ? Math.round((doneWeight / totalWeight) * 100) : 0;
+    // Raw counts kept for UI compatibility (badges, "x/y" strings, NN hero card).
+    const done = applicable.filter(h=>comp[h.id]).length;
+    const nn = applicable.filter(h=>h.nn);
+    const nnDone = nn.filter(h=>comp[h.id]).length;
+    const nnBroken = nn.length > 0 && nnDone < nn.length;
+    return {pct,done,total:applicable.length,nnOk:!nnBroken,nnDone,nnTotal:nn.length};
+  }, [nHabits, completions, dataStartDate]);
+
+  const habitRate = useCallback((habit, windowDays=30, endKey=todayStr()) => {
+    const id = habit.id;
+    const firstDates = Object.keys(completions).filter(dk => completions[dk]?.[id]).sort();
+    if (!firstDates.length) return {rate:0,done:0,total:0,firstSeen:null};
+    const first = firstDates[0];
+    const windowStart = addDays(endKey, -(windowDays-1));
+    const start = first > windowStart ? first : windowStart;
+    const totalDaysInRange = diffDays(start, endKey) + 1;
+    let applicable = 0, done = 0;
+    for (let i = 0; i < totalDaysInRange; i++) {
+      const dk = addDays(start, i);
+      if (!countsOn(habit, dk, completions)) continue;
+      applicable++;
+      if (completions[dk]?.[id]) done++;
+    }
+    const rate = applicable ? Math.round((done / applicable) * 100) : 0;
+    return {rate, done, total:applicable, firstSeen:first};
+  }, [completions]);
+
+  // Rate over an explicit date-range. Denominator = every day in the range
+  // where the habit was ACTIVE (createdAt + activeRanges + frequency rule),
+  // NOT only days from first completion onward. A habit completed once in a
+  // 7-day active window is therefore 1/7 ≈ 14 %, not 100 %.
+  // Legacy habits with no createdAt are treated as having existed for the
+  // whole range (isApplicable returns true since the createdAt gate is
+  // skipped when the field is absent).
+  const habitRateRange = useCallback((habit, dayKeys) => {
+    if (!dayKeys.length) return {rate:0,done:0,total:0,firstSeen:null};
+    const id = habit.id;
+    // firstSeen is kept ONLY for the "depuis X" display — never used to clamp the denominator.
+    const firstDates = Object.keys(completions).filter(dk => completions[dk]?.[id]).sort();
+    const firstSeen = firstDates[0] || null;
+    let applicable = 0, done = 0;
+    for (const dk of dayKeys) {
+      if (dataStartDate && dk < dataStartDate) continue; // respect analytics cutoff
+      if (!countsOn(habit, dk, completions)) continue;   // respecte createdAt, pause et rythme
+      applicable++;
+      if (completions[dk]?.[id]) done++;
+    }
+    const rate = applicable ? Math.round((done / applicable) * 100) : 0;
+    return {rate, done, total:applicable, firstSeen};
+  }, [completions, dataStartDate]);
+
+  // Lifetime rate — from the habit's creation (or first completion) up to a
+  // given end date. Used as a fallback for deactivated habits with no active
+  // days in the current period: they STILL appear in analytics with their
+  // historical performance instead of vanishing into a "—".
+  const habitLifetimeRate = useCallback((habit, endKey) => {
+    if (!habit) return {rate:0,done:0,total:0,firstSeen:null};
+    const id = habit.id;
+    const firstDates = Object.keys(completions).filter(dk => completions[dk]?.[id]).sort();
+    const firstSeen = firstDates[0] || null;
+    const start = habit.createdAt || firstSeen;
+    if (!start) return {rate:0,done:0,total:0,firstSeen:null};
+    const span = Math.max(0, diffDays(start, endKey)) + 1;
+    let applicable = 0, done = 0;
+    for (let i = 0; i < span; i++) {
+      const dk = addDays(start, i);
+      if (dataStartDate && dk < dataStartDate) continue;
+      if (!countsOn(habit, dk, completions)) continue;
+      applicable++;
+      if (completions[dk]?.[id]) done++;
+    }
+    const rate = applicable ? Math.round((done / applicable) * 100) : 0;
+    return {rate, done, total:applicable, firstSeen};
+  }, [completions, dataStartDate]);
+
+  const toggle = useCallback((id, dk) => {
+    const k = dk || activeDayKey;
+    setComp(prev => ({...prev, [k]: {...(prev[k]||{}), [id]: !(prev[k]||{})[id]}}));
+  }, [activeDayKey, setComp]);
+
+  // Global focus timer — persists across tab navigation AND refresh (localStorage-backed).
+  const focusTimer = useFocusTimer(setWorkSess);
+
+  if (!ready) return (
+    <div style={{minHeight:"100vh",background:C.bg,display:"flex",alignItems:"center",justifyContent:"center",flexDirection:"column",gap:14,fontFamily:FONT}}>
+      <Logo size={48}/>
+      <div style={{color:C.text3,fontSize:11,letterSpacing:3,fontWeight:700,marginTop:4}}>GROWTH</div>
+      <div style={{width:24,height:24,border:`2px solid ${C.gold}`,borderTopColor:"transparent",borderRadius:"50%",animation:"sp 1s linear infinite"}}/>
+      <style>{`@keyframes sp{to{transform:rotate(360deg)}}`}</style>
+    </div>
+  );
+
+  const todayScore = score(activeDayKey);
+
+  const shared = {
+    habits:nHabits, setHabits, completions, setComp, toggle, score, habitRate, habitRateRange, habitLifetimeRate,
+    tasks, setTasks, projects, setProjects, body, setBody,
+    workSess, setWorkSess, journal, setJournal, profile, setProfile,
+    sportLog, setSportLog, goals, setGoals,
+    activeDayKey, setActiveDayKey, setTab,
+    focusTimer,
+    persRoutines, setPersRoutines,
+    notes, setNotes,
+    finance, setFinance,
+    streaks, setStreaks,
+    health,
+  };
+
+  // Après tous les hooks, jamais avant : React exige que leur nombre et leur
+  // ordre ne changent pas d'un rendu à l'autre.
+  if (!ouvert) return <><Feuille/><Verrou onOuvrir={()=>setOuvert(true)}/></>;
+
+  return (
+    <div className="growth-app">
+      <aside className="growth-side">
+        <div style={{display:"flex",alignItems:"center",gap:10,padding:"4px 8px 22px"}}>
+          <Logo size={32}/>
+          <div style={{fontWeight:800,fontSize:19,letterSpacing:-0.6,color:C.text}}>Growth</div>
+        </div>
+        {TABS.map(t=>{
+          const on = tab===t.id;
+          return (
+            <button key={t.id} onClick={()=>setTab(t.id)} className="growth-side-tab" style={{
+              background: on ? `linear-gradient(90deg, ${C.green}14, transparent 80%)` : "transparent",
+              color: on ? C.green : C.text2,
+              boxShadow: on ? `inset 2px 0 0 ${C.green}` : "inset 2px 0 0 transparent",
+            }}>
+              <Icon name={t.icon} size={17}/>
+              <span style={{fontSize:13,fontWeight:on?600:500,letterSpacing:-0.1}}>{t.l}</span>
+            </button>
+          );
+        })}
+        <div style={{flex:1}}/>
+        <div style={{padding:"14px 12px",fontSize:11,color:C.text4,borderTop:`1px solid ${C.border}`,marginTop:8}}>
+          <div style={{marginBottom:6,fontWeight:600,letterSpacing:0.6,textTransform:"uppercase",fontSize:11,color:C.text3}}>Score du jour</div>
+          <div style={{fontSize:28,fontWeight:800,color:todayScore.nnOk?C.green:C.red,letterSpacing:-0.6,textShadow:todayScore.nnOk?`0 0 24px ${C.green}55`:"none"}}>{todayScore.pct}%</div>
+          <div style={{fontSize:11,color:C.text3,marginTop:2,fontWeight:500}}>{todayScore.done}/{todayScore.total} complétés</div>
+        </div>
+      </aside>
+
+      <div className="growth-column">
+        {/* Plus de barre en haut. Elle floutait le contenu qui passait
+            dessous et coupait l'aurore en deux à l'endroit exact où elle
+            doit être la plus vive. Le nom et le score qu'elle portait sont
+            déjà dans le héros, en plus grand : la barre ne disait rien de
+            neuf et coûtait une bande de vingt pixels sur chaque page. */}
+
+        <main className="growth-main">
+          {/* Connection banner — adapts to the actual error state.
+              • source === "error" → Firestore REFUSED the read (rules / network).
+                Tell the user EXACTLY what to do.
+              • !h_sync (still loading) → spinner banner, writes blocked.
+              • otherwise → app is fully connected, no banner. */}
+          {h_source === "error" ? (
+            <div style={{
+              background:`linear-gradient(135deg, ${C.red}22, ${C.red}0a)`,
+              border:`1px solid ${C.red}66`, borderRadius:12,
+              padding:"12px 14px", marginBottom:14,
+              fontSize:12, color:C.text, fontWeight:500,
+              display:"flex", alignItems:"flex-start", gap:10,
+            }}>
+              <Icon name="alert" size={16} color={C.red} style={{flexShrink:0,marginTop:1}}/>
+              <div style={{lineHeight:1.55,minWidth:0}}>
+                <div style={{fontWeight:700,color:C.red,marginBottom:4}}>Accès Firestore refusé (permission-denied)</div>
+                <div style={{color:C.text2}}>
+                  Tes données sont intactes côté serveur — c'est l'<b>accès</b> qui est bloqué par les règles de sécurité.
+                  Va sur <span style={{color:C.gold,fontWeight:700}}>console.firebase.google.com</span> → projet <b>nexus-3ffb3</b> →
+                  Firestore → onglet <b>Rules</b>, et autorise <code style={{background:C.bg2,padding:"1px 5px",borderRadius:4,fontSize:11}}>users/ndz_nexus/data/{`{key}`}</code>.
+                  Aucune écriture ne sera tentée tant que ce n'est pas réglé.
+                </div>
+              </div>
+            </div>
+          ) : !h_sync ? (
+            <div style={{
+              background:`linear-gradient(135deg, ${C.gold}18, ${C.gold}08)`,
+              border:`1px solid ${C.gold}55`, borderRadius:12,
+              padding:"10px 14px", marginBottom:14,
+              fontSize:12, color:C.gold, fontWeight:600,
+              display:"flex", alignItems:"center", gap:10,
+            }}>
+              <div style={{width:14,height:14,border:`2px solid ${C.gold}`,borderTopColor:"transparent",borderRadius:"50%",animation:"sp 1s linear infinite",flexShrink:0}}/>
+              <div style={{lineHeight:1.45}}>
+                Synchronisation Cloud en cours — mode lecture seule, tes données ne risquent rien.
+              </div>
+            </div>
+          ) : null}
+          {tab==="today"   && <TodayTab {...shared}/>}
+          {tab==="tasks"   && <TasksTab {...shared}/>}
+          {tab==="jardin"  && <GardenTab {...shared}/>}
+          {tab==="soir"    && <EveningTab key={activeDayKey} {...shared}/>}
+          {tab==="analyse" && <AnalyseTab {...shared}/>}
+          {tab==="me"      && <MeTab {...shared}/>}
+        </main>
+
+        <nav className="growth-bottom" aria-label="Navigation principale">
+          <div className="growth-bottom-inner">
+            {TABS_BAS.map(t=>(
+              <Fragment key={t.id}>
+                {/* Pas d'étiquette sous l'icône : à cette taille elle se
+                    coupait (« Tâc… », « Ana… »), ce qui est pire que pas de
+                    texte du tout. Le nom reste lu par les lecteurs d'écran et
+                    s'affiche au survol. */}
+                <button onClick={()=>setTab(t.id)}
+                  className={`growth-bottom-tab ${tab===t.id?"on":""}`}
+                  aria-label={t.l} title={t.l}
+                  aria-current={tab===t.id?"page":undefined}>
+                  <span className="growth-bottom-tab-icon"><Icon name={t.icon} size={22}/></span>
+                </button>
+              </Fragment>
+            ))}
+            {/* L'assistant a quitté la barre : tant qu'il ne sait que
+                répondre, il n'a pas sa place à côté de cinq destinations.
+                Il reste joignable depuis le bouton flottant sur grand écran,
+                et l'or qu'il occupait revient à l'onglet actif. */}
+          </div>
+        </nav>
+      </div>
+
+      {/* Global floating AI assistant — available on every page */}
+      <FloatingAgent {...shared} open={agentOpen} setOpen={setAgentOpen}/>
+
+      <Feuille/>
+    </div>
+  );
+}
+
+// Le texte d'une routine personnelle, tel qu'il a été écrit. `pre-wrap`
+// conserve les retours à la ligne, et `direction:rtl` n'est PAS forcé : le
+// contenu mélange arabe, translittération et français, et le navigateur
+// place chaque morceau correctement tout seul dès lors qu'on ne lui impose
+// rien.
+const BlocRoutine = ({quoi, contenu}) => {
+  const matin = quoi === "morning";
+  const accent = matin ? C.gold : C.green;
+  return (
+    <div>
+      <div style={{display:"flex",alignItems:"center",gap:10,marginBottom:10}}>
+        <div style={{width:32,height:32,borderRadius:10,background:accent+"14",
+                     border:`1px solid ${accent}30`,display:"flex",alignItems:"center",justifyContent:"center"}}>
+          <Icon name={matin?"sunrise":"moon"} size={16} color={accent}/>
+        </div>
+        <div style={{fontSize:11,color:C.text3,fontWeight:600,letterSpacing:0.5,textTransform:"uppercase"}}>
+          {matin ? "Routine du matin" : "Routine du soir"}
+        </div>
+      </div>
+      <div style={{
+        background:C.bg2,border:`1px solid ${C.border2}`,borderRadius:12,padding:"14px 16px",
+        fontSize:15,lineHeight:1.75,color:C.text,whiteSpace:"pre-wrap",
+      }}>
+        {contenu}
+      </div>
+    </div>
+  );
+};
+
+// ═══════════════════════════════════════════════════════════════════════════════
 // TODAY
 // ═══════════════════════════════════════════════════════════════════════════════
-function TodayTab({habits,completions,toggle,activeDayKey,setActiveDayKey,score,body,setJournal,tasks,setTasks,workSess,persRoutines,setPersRoutines,health,streaks,setStreaks,setTab}) {
+function TodayTab({habits,completions,toggle,activeDayKey,setActiveDayKey,score,body,tasks,setTasks,workSess,persRoutines,setPersRoutines,health,streaks,setStreaks,setTab}) {
   const [viewDay, setViewDay] = useState(activeDayKey);
   const today = todayStr();
   useEffect(()=>{ setViewDay(activeDayKey); }, [activeDayKey]);
 
   const [closeModal, setCloseModal] = useState(false);
-  const [gratitude, setGratitude] = useState("");
-  const [win, setWin] = useState("");
   // Replié par défaut. Déplié, l'accueil devenait un rouleau de trente lignes
   // où l'on ne voyait jamais ni le haut ni le bas : la seule question du
   // matin — où j'en suis, par domaine — demandait de faire défiler. Replié,
   // chaque domaine est une case ; on ouvre celle qu'on veut traiter.
   const [collapsed, setCollapsed] = useState({});
   const estReplie = (cat) => collapsed[cat] === undefined ? true : !!collapsed[cat];
-  // Routine popup — opened immediately after wake/bed time is set, every time.
-  const [routineModal, setRoutineModal] = useState(null); // null | "morning" | "evening"
+  // La routine du matin s'ouvre d'elle-même à la première ouverture de la
+  // journée. Elle ne passe PAS par un effet : un effet qui appelle setState
+  // au montage est exactement ce que le lint reproche partout ailleurs dans
+  // ce fichier, et il n'apporte rien ici. On dérive l'état de l'affichage —
+  // « pas encore validée aujourd'hui, pas encore écartée pendant cette
+  // visite » — et la fenêtre apparaît toute seule.
+  const [matinEcarte, setMatinEcarte] = useState(false);
   // ─── PREVIEW MODE state — defined here, derived values built below once
   // `todayComp` and `sc` are in scope. NEVER writes to real completions.
   const [preview, setPreview] = useState(false);
@@ -2096,14 +2341,39 @@ function TodayTab({habits,completions,toggle,activeDayKey,setActiveDayKey,score,
   // (body[jour].sleep / bedTime / wakeTime) : tout revient avec la section
   // sommeil alimentée par la montre. Le code est dans l'historique git.
 
+  // La clôture ne demande plus « de quoi es-tu reconnaissant » ni « ta
+  // victoire du jour » : Nour ne les remplissait pas, et le vrai debrief
+  // (cinq notes + texte libre + analyse) vit dans l'onglet Soir depuis le
+  // 6 décembre. Deux endroits pour écrire la même chose, c'est un endroit
+  // où l'on n'écrit jamais. Ce qui s'affiche à la place, c'est la routine du
+  // soir — les trois sourates — parce que c'est le moment où elle sert.
+  // Les anciennes valeurs restent dans `journal`, rien n'est effacé.
   const handleClose = () => {
-    if (gratitude || win)
-      setJournal(prev=>({...prev,[activeDayKey]:{...(prev[activeDayKey]||{}),gratitude,win}}));
+    if (rSoirActive) marquerRoutine("evening", activeDayKey);
     const next = addDays(activeDayKey, 1);
     setActiveDayKey(next);
     setCloseModal(false);
-    setGratitude(""); setWin("");
   };
+
+  // ── Les deux routines personnelles ───────────────────────────────────────
+  // Elles existent depuis toujours (`personalRoutines`), mais plus rien ne
+  // les ouvrait depuis que la carte Sommeil a quitté l'accueil : elles
+  // étaient déclenchées par le réglage du réveil et du coucher. 48 matins et
+  // 44 soirs validés, puis plus rien. Elles reviennent aux deux moments où
+  // elles ont un sens : la première ouverture du jour, et la clôture.
+  const rMatin = (persRoutines||{}).morning || {};
+  const rSoir  = (persRoutines||{}).evening || {};
+  const faite  = (quoi, jour) => !!((persRoutines?.done?.[quoi])||{})[jour];
+  const marquerRoutine = (quoi, jour) => setPersRoutines(prev => {
+    const cur = prev || {}, dn = cur.done || {}, slot = dn[quoi] || {};
+    return {...cur, done: {...dn, [quoi]: {...slot, [jour]: true}}};
+  });
+  const rMatinActive = !!(rMatin.active && String(rMatin.content||"").trim());
+  const rSoirActive  = !!(rSoir.active  && String(rSoir.content ||"").trim());
+  // Le matin se juge sur la DATE RÉELLE, pas sur le jour actif : si le jour
+  // actif a pris du retard, le rappel du matin doit quand même arriver ce
+  // matin-ci.
+  const ouvrirMatin = rMatinActive && !matinEcarte && !faite("morning", today);
 
   const toggleCat = c => setCollapsed(p => ({...p, [c]: !p[c]}));
   const toggleTask = (id) => setTasks(p => (p||[]).map(t => t.id===id ? {...t, done:!t.done} : t));
@@ -2461,66 +2731,27 @@ function TodayTab({habits,completions,toggle,activeDayKey,setActiveDayKey,score,
               <div style={{fontSize:40,fontWeight:800,color:sc.nnOk?C.gold:C.red,letterSpacing:-1.5}}>{sc.pct}%</div>
               {dayBody.sleep && <div style={{fontSize:12,color:C.text3,marginTop:6}}>Sommeil: <b style={{color:C.green}}>{dayBody.sleep}h</b></div>}
             </div>
-            <FText label="GRATITUDES" value={gratitude} onChange={e=>setGratitude(e.target.value)} placeholder="Je suis reconnaissant pour..."/>
-            <FInput label="VICTOIRE DU JOUR" value={win} onChange={e=>setWin(e.target.value)} placeholder="Ma plus grande victoire..."/>
-            <Btn onClick={handleClose} style={{width:"100%",padding:"14px",fontSize:14}}>Confirmer & ouvrir demain →</Btn>
+            {rSoirActive && <BlocRoutine quoi="evening" contenu={rSoir.content}/>}
+            <Btn onClick={handleClose} style={{width:"100%",padding:"14px",fontSize:14}}>Confirmer &amp; ouvrir demain →</Btn>
           </div>
         </Modal>
       )}
 
-      {/* Routine popup — fired by handleSetWake / handleSetBed when the routine
-          is active and has content. "Valider" closes the modal AND records done
-          for viewDay. Any background tap also closes (without validating).
-          Validation is informational only — it never reaches score/analytics. */}
-      {routineModal && (() => {
-        const isMorning = routineModal === "morning";
-        const r = (persRoutines||{})[routineModal] || {};
-        const done = !!((persRoutines?.done?.[routineModal])||{})[viewDay];
-        const accent = isMorning ? C.gold : C.green;
-        const validate = () => {
-          setPersRoutines(prev => {
-            const cur = prev || {};
-            const dn  = cur.done || {};
-            const slot = dn[routineModal] || {};
-            return {...cur, done: {...dn, [routineModal]: {...slot, [viewDay]: true}}};
-          });
-          setRoutineModal(null);
-        };
-        return (
-          <Modal title={isMorning ? "Morning Routine" : "Evening Routine"} onClose={()=>setRoutineModal(null)}>
-            <div style={{display:"flex",flexDirection:"column",gap:16}}>
-              <div style={{display:"flex",alignItems:"center",gap:10}}>
-                <div style={{width:34,height:34,borderRadius:10,background:accent+"14",border:`1px solid ${accent}30`,display:"flex",alignItems:"center",justifyContent:"center"}}>
-                  <Icon name={isMorning?"sunrise":"moon"} size={17} color={accent}/>
-                </div>
-                <div style={{fontSize:12,color:C.text3,fontWeight:600,letterSpacing:0.4,textTransform:"uppercase"}}>
-                  {isMorning ? `Réveil · ${dayBody.wakeTime||""}` : `Coucher · ${dayBody.bedTime||""}`}
-                </div>
-              </div>
-              <div style={{
-                background:C.bg2,border:`1px solid ${C.border2}`,borderRadius:12,padding:"14px 16px",
-                fontSize:14,lineHeight:1.6,color:C.text,whiteSpace:"pre-wrap",
-              }}>
-                {r.content}
-              </div>
-              <button
-                onClick={validate}
-                style={{
-                  width:"100%",padding:"14px",borderRadius:12,fontFamily:FONT,
-                  background: done ? accent+"22" : `linear-gradient(135deg, ${accent}, ${accent}dd)`,
-                  color: done ? accent : ON_GOLD,
-                  border: done ? `1px solid ${accent}50` : "none",
-                  fontSize:14,fontWeight:700,letterSpacing:-0.2,cursor:"pointer",
-                  display:"inline-flex",alignItems:"center",justifyContent:"center",gap:8,
-                  boxShadow: done ? "none" : `0 8px 24px -10px ${accent}66`,
-                  transition:"all .15s",
-                }}>
-                <Icon name="check" size={15}/> {done ? "Déjà validée" : "Valider"}
-              </button>
-            </div>
-          </Modal>
-        );
-      })()}
+      {/* La routine du matin, à la première ouverture de la journée. Fermer
+          la fenêtre ne la valide pas : elle reviendra au prochain lancement
+          tant qu'elle n'a pas été validée. C'est un rappel, pas une case à
+          cocher de plus — rien de tout ceci n'entre dans le score. */}
+      {ouvrirMatin && (
+        <Modal title="Ce matin" onClose={()=>setMatinEcarte(true)}>
+          <div style={{display:"flex",flexDirection:"column",gap:16}}>
+            <BlocRoutine quoi="morning" contenu={rMatin.content}/>
+            <Btn onClick={()=>{ marquerRoutine("morning", today); setMatinEcarte(true); }}
+                 style={{width:"100%",padding:"14px",fontSize:14}}>
+              <Icon name="check" size={15}/> C'est fait
+            </Btn>
+          </div>
+        </Modal>
+      )}
     </div>
   );
 }
@@ -6495,6 +6726,7 @@ function MeTab(props) {
   if (section === "goals") return <GoalsSection back={()=>setSection("hub")} {...props}/>;
   if (section === "notes") return <NotesSection back={()=>setSection("hub")} {...props}/>;
   if (section === "finance") return <FinanceSection back={()=>setSection("hub")} {...props}/>;
+  if (section === "securite") return <SecuriteSection back={()=>setSection("hub")}/>;
   return null;
 }
 
@@ -6509,6 +6741,7 @@ function MeHub({setSection, habits, goals, profile, workSess, notes, finance}) {
     {id:"finance",  icon:"briefcase", title:"Finance",   sub:txs.length?`${balance>=0?"+":""}${balance.toLocaleString("fr-FR")} € · ${txs.length} tx`:"Suivi argent", color:C.gold},
     {id:"profile",  icon:"user",      title:"Profil",    sub:profile.age?`${profile.age} ans · ${profile.weight||"?"}kg`:"À compléter", color:C.text2},
     {id:"goals",    icon:"target",    title:"Objectifs 2026", sub:`${goals.length} objectif${goals.length>1?"s":""} définis`, color:C.gold},
+    {id:"securite", icon:"shield",    title:"Sécurité",  sub:"Code d'accès et Face ID", color:C.text2},
   ];
   return (
     <div style={{display:"flex",flexDirection:"column",gap:14,animation:"fadeIn .3s"}}>
@@ -6529,6 +6762,119 @@ function MeHub({setSection, habits, goals, profile, workSess, notes, finance}) {
           </button>
         ))}
       </div>
+    </div>
+  );
+}
+
+
+// Le code d'accès et Face ID. Tout est local au téléphone : rien de ce qui
+// est réglé ici ne part dans Firestore, et changer de téléphone remet le
+// code par défaut. C'est voulu — un code synchronisé dans une base lisible
+// par tous ne protégerait rien du tout.
+function SecuriteSection({back}) {
+  const [etape, setEtape]   = useState("vue");   // "vue" | "ancien" | "neuf" | "encore"
+  const [buf, setBuf]       = useState("");
+  const [neuf, setNeuf]     = useState("");
+  const [msg, setMsg]       = useState("");
+  const [bioOk, setBioOk]   = useState(false);
+  const [posee, setPosee]   = useState(bioPosee());
+
+  useEffect(() => { let vivant = true;
+    bioPossible().then(v => { if (vivant) setBioOk(v); });
+    return () => { vivant = false; };
+  }, []);
+
+  const champ = (titre, sous) => (
+    <div style={{textAlign:"center",padding:"8px 0 4px"}}>
+      <div style={{fontSize:15,fontWeight:700,marginBottom:4}}>{titre}</div>
+      <div style={{fontSize:12,color:C.text3,marginBottom:18}}>{sous}</div>
+      <input
+        inputMode="numeric" autoFocus value={buf} maxLength={4}
+        onChange={e=>{
+          const v = e.target.value.replace(/\D/g,"").slice(0,4);
+          setBuf(v); setMsg("");
+          if (v.length < 4) return;
+          if (etape === "ancien") {
+            if (v !== codeActuel()) { setMsg("Ce n'est pas le code actuel."); setBuf(""); return; }
+            setBuf(""); setEtape("neuf"); return;
+          }
+          if (etape === "neuf") { setNeuf(v); setBuf(""); setEtape("encore"); return; }
+          if (etape === "encore") {
+            if (v !== neuf) { setMsg("Les deux codes diffèrent."); setBuf(""); setEtape("neuf"); return; }
+            ls.set(PIN_CLE, neuf);
+            setBuf(""); setNeuf(""); setEtape("vue"); setMsg("Code changé.");
+          }
+        }}
+        style={{
+          width:170,textAlign:"center",fontSize:30,letterSpacing:14,padding:"12px 0 12px 14px",
+          background:C.bg2,border:`1px solid ${C.border2}`,borderRadius:14,color:C.text,
+          fontFamily:FONT,fontWeight:700,outline:"none",
+        }}/>
+      {msg && <div style={{fontSize:12,color:C.red,marginTop:12}}>{msg}</div>}
+      <div style={{marginTop:18}}>
+        <button onClick={()=>{setEtape("vue");setBuf("");setNeuf("");setMsg("");}}
+          style={{background:"transparent",border:`1px solid ${C.border2}`,color:C.text3,
+                  padding:"10px 18px",borderRadius:12,fontFamily:FONT,fontSize:13,cursor:"pointer"}}>
+          Annuler
+        </button>
+      </div>
+    </div>
+  );
+
+  return (
+    <div style={{display:"flex",flexDirection:"column",gap:14,animation:"fadeIn .3s"}}>
+      <BackBtn back={back} title="Sécurité"/>
+
+      {etape !== "vue" ? (
+        <Card>{champ(
+          etape === "ancien" ? "Code actuel" : etape === "neuf" ? "Nouveau code" : "Encore une fois",
+          etape === "ancien" ? "Pour vérifier que c'est bien toi" : "Quatre chiffres"
+        )}</Card>
+      ) : (
+        <>
+          <Card>
+            <div style={{display:"flex",alignItems:"center",gap:12,marginBottom:4}}>
+              <Icon name="shield" size={18} color={C.gold}/>
+              <div style={{fontSize:14,fontWeight:700}}>Code d'accès</div>
+            </div>
+            <div style={{fontSize:12,color:C.text3,lineHeight:1.55,margin:"8px 0 14px"}}>
+              Demandé à chaque ouverture de l'application. Il est posé sur ce téléphone
+              uniquement : il ne part pas dans la base.
+            </div>
+            {msg && <div style={{fontSize:12,color:C.green,marginBottom:12}}>{msg}</div>}
+            <Btn onClick={()=>{setEtape("ancien");setMsg("");}} style={{width:"100%"}}>Changer le code</Btn>
+          </Card>
+
+          <Card>
+            <div style={{display:"flex",alignItems:"center",gap:12,marginBottom:4}}>
+              <Icon name="user" size={18} color={C.gold}/>
+              <div style={{fontSize:14,fontWeight:700}}>Face ID</div>
+            </div>
+            <div style={{fontSize:12,color:C.text3,lineHeight:1.55,margin:"8px 0 14px"}}>
+              {!bioOk
+                ? "Ce navigateur ne propose pas Face ID. Sur iPhone, ajoute Growth à l'écran d'accueil et rouvre-la depuis là."
+                : posee
+                  ? "Activé. Le code reste disponible si Face ID échoue."
+                  : "Ouvre l'application d'un regard, sans taper le code."}
+            </div>
+            {bioOk && (posee
+              ? <Btn variant="ghost" onClick={()=>{ ls.del(BIO_CLE); setPosee(false); }} style={{width:"100%"}}>Désactiver Face ID</Btn>
+              : <Btn onClick={async()=>{ try { await bioInscrire(); setPosee(true); } catch { setMsg("Face ID a refusé."); } }} style={{width:"100%"}}>Activer Face ID</Btn>
+            )}
+          </Card>
+
+          {/* Dire la vérité ici plutôt que de laisser croire que tout est
+              protégé : le verrou garde l'écran, pas la base. */}
+          <Card>
+            <div style={{fontSize:12,color:C.text3,lineHeight:1.6}}>
+              <b style={{color:C.text2}}>Ce que ce verrou ne fait pas.</b> Il empêche quelqu'un
+              qui prend ton téléphone de lire tes journées. Il ne protège pas la base elle-même,
+              qui reste accessible à qui connaît son adresse. La vraie serrure demande une
+              authentification Firebase — c'est le chantier suivant.
+            </div>
+          </Card>
+        </>
+      )}
     </div>
   );
 }

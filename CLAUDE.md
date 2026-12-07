@@ -197,6 +197,76 @@ sera atteinte bien plus souvent que depuis une connexion personnelle. Si
 l'analyse devient capricieuse en ligne, ce n'est pas un bug — c'est qu'il faut
 une clé (`AI_API_KEY` côté serveur), et rien d'autre à changer dans le code.
 
+## Le verrou : un code à quatre chiffres (et Face ID)
+
+À l'ouverture, l'application demande un code. Il est posé **sans rien
+demander** à la première ouverture (`0302`, choisi par Nour) et se change
+dans Moi → Sécurité. Face ID passe par WebAuthn, proposé une seule fois
+après le premier code juste, et uniquement si le téléphone sait le faire.
+
+Trois choses à ne pas défaire :
+
+- **Il échoue toujours OUVERT.** Si `localStorage` est indisponible, il n'y
+  a pas de verrou du tout. Être enfermé dehors de ses propres données est un
+  dégât bien pire que la gêne qu'on évite.
+- **La feuille de style est un composant (`Feuille`), rendu AUSSI derrière le
+  verrou.** Rendue seulement dans l'écran principal, elle laissait l'écran de
+  code sans une seule règle : des touches grises empilées. Un écran de
+  connexion qui a l'air cassé fait croire que l'application l'est.
+- **Ce verrou garde l'écran, pas la base.** Firestore reste ouvert à qui
+  connaît le chemin et le dépôt est public. Le dire dans l'interface
+  (Moi → Sécurité le dit) plutôt que de laisser croire que c'est réglé. La
+  vraie serrure reste à faire : authentification Firebase + règles qui
+  l'exigent.
+
+WebAuthn est fait pour authentifier auprès d'un serveur ; ici on ne vérifie
+aucune signature, on constate seulement que le téléphone a accepté d'en
+produire une — ce qui n'arrive qu'après un visage reconnu. Suffisant pour un
+écran, insuffisant pour un compte.
+
+## Les deux routines personnelles (matin / soir)
+
+`personalRoutines` porte deux textes libres — la douaa du matin
+(« Raditou Billahi Rabban… ») et les trois sourates du soir. 48 matins et
+44 soirs validés jusqu'en septembre 2026, puis **plus rien** : elles étaient
+déclenchées par le réglage du réveil et du coucher, partis avec la carte
+Sommeil. Elles reviennent aux deux moments où elles servent :
+
+- **Le matin**, en fenêtre, à la première ouverture de la journée. Jugée sur
+  la DATE RÉELLE et non sur le jour actif — si le jour actif a du retard, le
+  rappel du matin doit quand même arriver ce matin-là.
+- **Le soir**, dans la fenêtre de clôture.
+
+Pas d'effet React : la fenêtre du matin est **dérivée** de l'état (« pas
+validée aujourd'hui, pas écartée pendant cette visite »). Un `useEffect` qui
+appelle `setState` au montage est exactement ce que le lint reproche partout
+ailleurs dans ce fichier, et il n'apporterait rien.
+
+La clôture ne demande plus « gratitudes » ni « victoire du jour ». Nour ne
+les remplissait pas, et le vrai debrief (cinq notes, texte libre, analyse)
+vit dans l'onglet Soir depuis le 6 décembre : deux endroits pour écrire la
+même chose, c'est un endroit où l'on n'écrit jamais. Les anciennes valeurs
+restent dans `journal`, rien n'est effacé.
+
+## `/api/rappel` — le texte d'une notification
+
+iOS ne laisse pas une application web poser une notification à heure fixe.
+Ce qui en est capable sur l'iPhone, c'est **Raccourcis** : une automatisation
+à heure fixe appelle une adresse et affiche ce qu'elle renvoie.
+
+`GET /api/rappel?quand=matin|soir`, en-tête `x-growth-token` (le **même**
+jeton que `/api/health` : un jeton de plus serait un jeton de plus à perdre).
+Réponse en **texte brut**, pas en JSON, pour la même raison que `/api/health` :
+à l'autre bout il y a un humain qui lit une notification, et chaque action
+ajoutée dans Raccourcis est une occasion de se tromper.
+
+- `matin` → la routine du matin, les tâches du jour, puis celles en retard.
+- `soir` → la routine du soir, et les tâches de **demain** — un rappel la
+  veille laisse le temps de s'organiser, ce qu'un rappel le jour même ne fait
+  pas.
+
+**Lecture seule. Cette adresse n'écrit jamais rien.**
+
 ## Le rituel du soir (onglet « Soir »)
 
 Une page, deux gestes, puis une analyse :
