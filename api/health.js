@@ -208,15 +208,79 @@ function decouperSessions(stades, durees) {
 // continue de marcher sans. Le jour où elles arrivent, on prend le début le
 // plus tôt et la fin la plus tardive de la DERNIÈRE session, c'est-à-dire
 // de la nuit qui vient de s'achever.
+// ─── Lire une date écrite par Raccourcis ───────────────────────────────────
+// Raccourcis écrit les dates dans la langue et le format du téléphone. Sur
+// celui de Nour, en français, une date de début de sommeil ressemble à
+// « 07/12/2026 09:39 » ou à « 7 déc. 2026 à 09:39 » — et `new Date()` ne sait
+// lire ni l'une ni l'autre : la première est comprise à l'américaine (le 12
+// juillet) et la seconde pas du tout.
+//
+// On lit donc nous-mêmes, et on refuse plutôt que de deviner : une heure de
+// coucher fausse est bien pire qu'une heure de coucher absente, parce qu'elle
+// se mélange aux vraies dans les analyses sans qu'on puisse la retrouver.
+const MOIS_FR = {
+  jan:0, fev:1, fév:1, mar:2, avr:3, mai:4, juin:5, jui:6, juil:6,
+  aou:7, aoû:7, sep:8, oct:9, nov:10, dec:11, déc:11,
+};
+
+// L'écart de Paris à UTC, en minutes, à un instant donné. Calculé, jamais
+// écrit en dur : il vaut 60 en hiver et 120 en été, et un décalage figé
+// rendrait une nuit sur deux fausse d'une heure la moitié de l'année.
+function decalageParis(ms) {
+  const vu = new Intl.DateTimeFormat("sv-SE", {
+    timeZone: "Europe/Paris", year: "numeric", month: "2-digit", day: "2-digit",
+    hour: "2-digit", minute: "2-digit", second: "2-digit", hour12: false,
+  }).format(new Date(ms));
+  return (Date.parse(vu.replace(" ", "T") + "Z") - ms) / 60000;
+}
+
+// Une heure « murale » parisienne (07/12/2026 09:39) vers un instant réel.
+function deParis(y, mo, d, h, mi) {
+  const brut = Date.UTC(y, mo, d, h, mi);
+  // Deux passes : la première donne l'écart approximatif, la seconde le
+  // corrige pour les deux nuits de l'année où l'heure change.
+  let t = brut - decalageParis(brut) * 60000;
+  t = brut - decalageParis(t) * 60000;
+  return new Date(t);
+}
+
+function lireDate(t) {
+  const txt = String(t == null ? "" : t).trim();
+  if (!txt) return null;
+
+  // 1. ISO, avec ou sans fuseau — ce que produit un iPhone en anglais.
+  let m = txt.match(/^(\d{4})-(\d{2})-(\d{2})[T ](\d{2}):(\d{2})/);
+  if (m) {
+    // Avec un fuseau explicite, l'horodatage se suffit à lui-même. Sans
+    // fuseau, c'est une heure murale : elle est parisienne, pas UTC.
+    if (/[Zz]$|[+-]\d{2}:?\d{2}$/.test(txt)) {
+      const d = new Date(txt.replace(" ", "T"));
+      if (!isNaN(d)) return d;
+    }
+    return deParis(+m[1], +m[2] - 1, +m[3], +m[4], +m[5]);
+  }
+
+  // 2. 07/12/2026 09:39 — jour d'abord, comme partout en Europe.
+  m = txt.match(/^(\d{1,2})[/.](\d{1,2})[/.](\d{4})(?:\D+(\d{1,2})[:h](\d{2}))?/);
+  if (m) return deParis(+m[3], +m[2] - 1, +m[1], +(m[4] || 0), +(m[5] || 0));
+
+  // 3. 7 déc. 2026 à 09:39
+  m = txt.match(/^(\d{1,2})\s+([a-zéèûôà]+)\.?\s+(\d{4})\D+(\d{1,2})[:h](\d{2})/i);
+  if (m) {
+    const cle = m[2].toLowerCase().slice(0, 4).replace(/\.$/, "");
+    const mo = MOIS_FR[cle] ?? MOIS_FR[cle.slice(0, 3)];
+    if (mo != null) return deParis(+m[3], mo, +m[1], +m[4], +m[5]);
+  }
+
+  return null;
+}
+
 function datesDeLaNuit(nuit, debRaw, finRaw, nLignes) {
   const lignes = t => String(t || "").split(/\r?\n/).map(x => x.trim()).filter(Boolean);
   const debs = lignes(debRaw), fins = lignes(finRaw);
   if (debs.length !== nLignes || fins.length !== nLignes) return { start: null, end: null };
 
-  const lire = (t) => {
-    const d = new Date(String(t).replace(" ", "T"));
-    return isNaN(d) ? null : d;
-  };
+  const lire = lireDate;
   let premier = null, dernier = null;
   for (const i of nuit.index) {
     const a = lire(debs[i]), b = lire(fins[i]);
