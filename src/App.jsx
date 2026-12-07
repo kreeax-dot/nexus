@@ -7,7 +7,7 @@ import { moy, trouverLiens, croiser, comparerPeriodes,
 import { initializeApp } from "firebase/app";
 import {
   initializeFirestore, persistentLocalCache, persistentMultipleTabManager,
-  doc, setDoc, getDoc, getDocFromCache, getDocFromServer, onSnapshot,
+  doc, setDoc, getDocFromCache, onSnapshot,
 } from "firebase/firestore";
 
 // ─── FIREBASE ─────────────────────────────────────────────────────────────────
@@ -84,7 +84,7 @@ function useFS(key, def) {
           setSource("cache");
           setRdy(true);
         }
-      } catch (_) {
+      } catch {
         // Cache miss is expected on first ever load — no-op.
       }
     })();
@@ -422,6 +422,67 @@ const dowMon      = (dk) => (parseDate(dk).getDay() + 6) % 7;   // 0 = lundi
 const weekStartOf = (dk) => addDays(dk, -dowMon(dk));
 const weekDaysOf  = (dk) => { const st = weekStartOf(dk); return Array.from({length:7},(_,i)=>addDays(st,i)); };
 const daysLeftIn  = (dk) => 7 - dowMon(dk);   // dk inclus
+
+/* ── LE SOMMEIL : UNE SEULE SOURCE ───────────────────────────────────
+   Le sommeil vit à DEUX endroits, et il faut lire les deux :
+
+   — `health[jour]`, écrit par la montre depuis le 6 décembre 2026 ;
+   — `body[jour].sleep` / `.bedTime` / `.wakeTime`, saisis à la main du
+     23 avril au 29 septembre 2026. Plus rien ne les écrit depuis que la
+     carte Sommeil a quitté l'accueil — mais **48 nuits y dorment**.
+
+   Tout ce qui ne lisait que `health` les ignorait : la tuile « Sommeil
+   moyen » restait vide, l'agent répondait « ? » et renvoyait vers un écran
+   qui n'existe plus, et le moteur d'associations n'a JAMAIS pu croiser le
+   sommeil avec quoi que ce soit — alors que c'est la première question de
+   Nour. C'est le troisième cas du même genre, après `body[].energy` et la
+   série d'abstinence : un champ lu d'un seul côté, et la mesure disparaît
+   sans le moindre message.
+
+   Les trois fonctions décrivent LA MÊME NUIT : celle qui s'est TERMINÉE le
+   matin du jour demandé. C'est déjà la convention de `health` et celle de
+   l'ancienne saisie (coucher la veille au soir, réveil le matin même) ; les
+   mélanger donnerait un « coucher » décalé d'un jour selon la source. */
+const hhmmEnH = (t) => {
+  if (typeof t !== "string") return null;
+  const m = t.match(/^(\d{1,2}):(\d{2})/);
+  if (!m) return null;
+  const h = Number(m[1]) + Number(m[2]) / 60;
+  return isFinite(h) ? h : null;
+};
+const isoEnH = (iso) => {
+  if (!iso) return null;
+  const t = new Date(iso);
+  return isNaN(t) ? null : t.getHours() + t.getMinutes() / 60;
+};
+
+// Durée de la nuit terminée le matin de `dk`, en heures.
+const sommeilH = (dk, health, body) => {
+  const m = health?.[dk]?.sleepMin;
+  if (m != null && isFinite(m)) return m / 60;
+  const h = Number(body?.[dk]?.sleep);
+  return isFinite(h) && h > 0 ? h : null;
+};
+// Heure de réveil ce matin-là, en heures décimales.
+const leverH = (dk, health, body) =>
+  isoEnH(health?.[dk]?.sleepEnd) ?? hhmmEnH(body?.[dk]?.wakeTime);
+// Heure de coucher de la veille au soir, comptée EN HEURES DEPUIS 18 H.
+// Sans ce décalage, 23 h 30 vaut 23,5 et 0 h 30 vaut 0,5 : la moyenne de deux
+// nuits voisines tomberait à midi, et la corrélation lirait un coucher tardif
+// comme un coucher tôt. Depuis 18 h, 23 h 30 → 5,5 et 0 h 30 → 6,5 : plus
+// tard est toujours plus grand.
+const DEPUIS = 18;
+const coucherH = (dk, health, body) => {
+  const h = isoEnH(health?.[dk]?.sleepStart) ?? hhmmEnH(body?.[addDays(dk, -1)]?.bedTime);
+  return h == null ? null : ((h - DEPUIS) + 24) % 24;
+};
+// « 02 h 29 » et non « 2 h 29 » : avec deux chiffres on lit une heure de la
+// nuit, avec un seul on lit une durée. Et on arrondit les MINUTES TOTALES,
+// sinon 1 h 59,7 devient « 1 h 00 » au lieu de « 2 h 00 ».
+const fmtCoucher = (x) => {
+  const tot = Math.round((((x + DEPUIS) % 24 + 24) % 24) * 60) % (24 * 60);
+  return `${String(Math.floor(tot / 60)).padStart(2, "0")} h ${String(tot % 60).padStart(2, "0")}`;
+};
 const quotaTarget = (h)  => Math.max(1, Number(h.target) || 1);
 
 // Fois cochées dans la semaine de dk. On compte la semaine ENTIÈRE, pas
@@ -1503,12 +1564,16 @@ export default function App() {
         .cat-case{margin:0}
         .cat-case.ouverte{grid-column:1 / -1}
         .cat-tete{display:flex;flex-direction:column;gap:7px;text-align:left}
-        .cat-tete.ouverte{margin-bottom:14}
+        /* ATTENTION : 14 sans unité est invalide pour une marge, et le
+           navigateur jette la déclaration entière — sans un mot. La barre de
+           progression se retrouvait donc collée à la première habitude, et
+           la règle avait l'air écrite. Toujours une unité, même ici. */
+        .cat-tete.ouverte{margin-bottom:16px}
         .cat-haut{display:flex;align-items:center;justify-content:space-between}
         .cat-nom{font-size:12px;font-weight:700;letter-spacing:.7px;text-transform:uppercase;
                  overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
         .cat-compte{font-size:19px;font-weight:700;letter-spacing:-.5px;font-variant-numeric:tabular-nums;line-height:1}
-        .cat-jauge{height:5px;border-radius:99px;background:${C.border};overflow:hidden;margin-top:2px}
+        .cat-jauge{height:5px;border-radius:99px;background:${C.border};overflow:hidden;margin-top:4px}
         @media (min-width:700px){ .cat-grid{grid-template-columns:repeat(3,1fr)} }
 
         /* ── LE JARDIN ─────────────────────────────────────────────────────
@@ -1953,9 +2018,6 @@ function TodayTab({habits,completions,toggle,activeDayKey,setActiveDayKey,score,
 
   const dayBody = body[viewDay] || {};
   // Sleep on day N = bedTime stored on day N-1 (previous evening) + wakeTime on day N (this morning).
-  const prevDayKey = addDays(viewDay, -1);
-  const prevBody   = body[prevDayKey] || {};
-  // Live computed duration (does not rely on stored sleep field).
   const isActive = viewDay === activeDayKey;
   const todayComp = completions[viewDay] || {};
   const sc = score(viewDay);
@@ -2869,12 +2931,10 @@ const TaskCard = ({task,setTasks,onEdit,onAssignToday}) => {
   const p = PRIORITY[prio];
   const due = task.scheduledFor;
   const today = todayStr();
-  const isInToday = task.todayFor === today || due === today;
   const isOverdue = due && due < today && !task.done;
   // Priority color system: high=red, medium=orange, low=grey (neutral).
   // Dimmed when task is completed.
   const prioColor = task.done ? C.text4 : p.color;
-  const prioAlpha = task.done ? "22" : "";
   return (
     <Card style={{
       padding:12,
@@ -2974,18 +3034,20 @@ const TaskCard = ({task,setTasks,onEdit,onAssignToday}) => {
 // ═══════════════════════════════════════════════════════════════════════════════
 
 // Pure helper: aggregates day-level metrics for a given range (array of date keys).
-function computePeriodStats(days, score, body, workSess) {
+// `health` est arrivé ici le 7 décembre 2026 : sans lui la tuile « Sommeil
+// moyen » et la ligne « Sommeil » de la comparaison mensuelle lisaient le seul
+// `body[d].sleep`, que plus rien n'écrit — elles affichaient « — » pour
+// toujours, y compris sur les mois où les nuits existaient.
+function computePeriodStats(days, score, body, workSess, health) {
   const scores = days.map(d => ({d, ...score(d)}));
   const withData = scores.filter(s => s.total > 0);
   const avg = withData.length ? Math.round(withData.reduce((a,b)=>a+b.pct,0) / withData.length) : 0;
   const perfectDays = withData.filter(s => s.pct >= 90).length;
   const best = withData.reduce((b,s) => s.pct > (b?.pct || 0) ? s : b, null);
 
+  const nuits = days.map(d => sommeilH(d, health, body)).filter(h => h != null);
+  const avgSleep = nuits.length ? (nuits.reduce((a, b) => a + b, 0) / nuits.length).toFixed(1) : "—";
   const bodyDays = days.filter(d => body[d]);
-  const sleepDays = bodyDays.filter(d => body[d].sleep);
-  const avgSleep = sleepDays.length
-    ? (sleepDays.reduce((a,d) => a + body[d].sleep, 0) / sleepDays.length).toFixed(1)
-    : "—";
   const energyDays = bodyDays.filter(d => body[d].energy != null);
   const avgEnergy = energyDays.length
     ? (energyDays.reduce((a,d) => a + body[d].energy, 0) / energyDays.length).toFixed(1)
@@ -2996,11 +3058,6 @@ function computePeriodStats(days, score, body, workSess) {
   , 0);
 
   return {scores, avg, perfectDays, best, avgSleep, avgEnergy, workMin, nDays: days.length};
-}
-
-// Full days of a month, optionally clipped so we don't include future days.
-function monthDaysUpTo(year, month, upToKey) {
-  return monthRange(year, month).filter(dk => dk <= upToKey);
 }
 
 /* ══════════════════════════════════════════════════════════════════════════
@@ -3040,9 +3097,8 @@ function monthDaysUpTo(year, month, upToKey) {
    à commenter — pas à calculer.
    ══════════════════════════════════════════════════════════════════════ */
 
-const LIENS_JOURS        = 90;  // fenêtre minimale
-const LIENS_JOURS_MAX    = 365; // on ne remonte jamais plus loin
-const LIENS_SUIVIS_CIBLE = 60;  // on élargit jusqu'à tenir ce nombre de jours suivis
+const LIENS_JOURS     = 90;  // fenêtre minimale
+const LIENS_JOURS_MAX = 365; // on ne remonte jamais plus loin qu'un an
 // LIENS_MIN_JOURS, LIENS_R_MIN et LIENS_FDR vivent dans src/stats.js, avec le
 // calcul qu'ils règlent — et avec les tests qui vérifient qu'ils font ce
 // qu'on croit.
@@ -3067,7 +3123,7 @@ const LIENS_SUIVIS_CIBLE = 60;  // on élargit jusqu'à tenir ce nombre de jours
 // à l'intérieur du monde « conduite » n'apprend presque jamais rien : les
 // jours où on est lancé, on coche tout. C'est ce que `monde` permet de
 // distinguer — voir trouverLiens dans stats.js.
-function variablesQuotidiennes({ habits, completions, journal, workSess, finance, health, streaks, sportLog, score, jours }) {
+function variablesQuotidiennes({ habits, completions, journal, workSess, finance, health, body, streaks, sportLog, score, jours }) {
   const out = [];
   // Ce qui a été écarté, et pourquoi. Sans ça, une mesure qui n'a pas assez de
   // jours disparaît en silence : la page répond « aucun lien » à une question
@@ -3096,6 +3152,12 @@ function variablesQuotidiennes({ habits, completions, journal, workSess, finance
     }
     out.push({ id, label, unite, fmt, vals, binaire: niveaux.size === 2 && [...niveaux].every(v => v === 0 || v === 1),
                monde: extra.monde || "conduite",
+               // Dans quel SENS cette mesure s'améliore. Sans ça, la carte
+               // proposait « 14 jours où tu pousses Heure de coucher au-dessus
+               // de 2 h 38 » — c'est-à-dire l'expérience inverse de ce que le
+               // lien venait de montrer. Un conseil à l'envers est pire
+               // qu'une absence de conseil.
+               sens: extra.sens == null ? 1 : extra.sens,
                famille: extra.famille || id, contient: extra.contient || [] });
   };
 
@@ -3142,25 +3204,27 @@ function variablesQuotidiennes({ habits, completions, journal, workSess, finance
   for (const c of CHECKIN) {
     ajoute("ck_" + c.id, c.l, "/10", v => `${n1(v)} /10`,
       parJour(d => { const x = journal?.[d]?.checkin?.[c.id]; return x == null ? null : Number(x); }),
-      { famille: "checkin", monde: "ressenti" });
+      { famille: "checkin", monde: "ressenti", sens: c.pos ? 1 : -1 });
   }
 
   // La montre. Sommeil et temps éveillé sont mécaniquement liés : on les
   // marque de la même famille pour ne pas « découvrir » qu'ils vont ensemble.
   const H = health || {};
-  ajoute("sommeil", "Sommeil", "h", hhmm, parJour(d => { const m = H[d]?.sleepMin; return m == null ? null : m / 60; }), { famille: "nuit", monde: "corps" });
-  ajoute("eveil", "Éveil nocturne", "min", v => `${Math.round(v)} min`, parJour(d => H[d]?.awakeMin ?? null), { famille: "nuit", monde: "corps" });
-  ajoute("lever", "Heure de réveil", "h", hhmm, parJour(d => {
-    const e = H[d]?.sleepEnd; if (!e) return null;
-    const t = new Date(e); if (isNaN(t)) return null;
-    return t.getHours() + t.getMinutes() / 60;
-  }), { famille: "nuit", monde: "corps" });
+  // Sommeil, coucher et réveil passent par les accesseurs communs : ils
+  // lisent la montre ET les 48 nuits saisies à la main jusqu'en septembre.
+  // Sans eux, la première question de Nour — « mon sommeil joue-t-il sur mon
+  // humeur » — restait sans réponse alors que les données étaient là.
+  const B = body || {};
+  ajoute("sommeil", "Sommeil", "h", hhmm, parJour(d => sommeilH(d, H, B)), { famille: "nuit", monde: "corps" });
+  ajoute("eveil", "Éveil nocturne", "min", v => `${Math.round(v)} min`, parJour(d => H[d]?.awakeMin ?? null), { famille: "nuit", monde: "corps", sens: -1 });
+  ajoute("lever", "Heure de réveil", "h", hhmm, parJour(d => leverH(d, H, B)), { famille: "nuit", monde: "corps", sens: 0 });
+  ajoute("coucher", "Heure de coucher", "h", fmtCoucher, parJour(d => coucherH(d, H, B)), { famille: "nuit", monde: "corps", sens: -1 });
   ajoute("pas", "Pas", "pas", v => `${Math.round(v).toLocaleString("fr-FR")} pas`, parJour(d => H[d]?.steps ?? null), { monde: "corps" });
   ajoute("kcal", "Énergie active", "kcal", v => `${Math.round(v)} kcal`, parJour(d => H[d]?.activeKcal ?? null), { monde: "corps" });
   ajoute("exo", "Minutes d'exercice", "min", v => `${Math.round(v)} min`, parJour(d => H[d]?.exerciseMin ?? null), { monde: "corps" });
-  ajoute("fcrepos", "FC au repos", "bpm", v => `${Math.round(v)} bpm`, parJour(d => H[d]?.restingHr ?? null), { monde: "corps" });
+  ajoute("fcrepos", "FC au repos", "bpm", v => `${Math.round(v)} bpm`, parJour(d => H[d]?.restingHr ?? null), { monde: "corps", sens: -1 });
   ajoute("hrv", "Variabilité cardiaque", "ms", v => `${Math.round(v)} ms`, parJour(d => H[d]?.hrv ?? null), { monde: "corps" });
-  ajoute("resp", "Fréquence respiratoire", "/min", v => `${n1(v)} /min`, parJour(d => H[d]?.respRate ?? null), { monde: "corps" });
+  ajoute("resp", "Fréquence respiratoire", "/min", v => `${n1(v)} /min`, parJour(d => H[d]?.respRate ?? null), { monde: "corps", sens: 0 });
   ajoute("spo2", "Oxygène du sang", "%", v => `${n1(v)} %`, parJour(d => H[d]?.spo2 ?? null), { monde: "corps" });
 
   // Travail profond : zéro est une vraie valeur un jour suivi.
@@ -3182,7 +3246,7 @@ function variablesQuotidiennes({ habits, completions, journal, workSess, finance
     const parDate = {};
     for (const t of fin) parDate[t.date] = (parDate[t.date] || 0) + (Number(t.amount) || 0);
     ajoute("depenses", "Dépenses", "€", v => `${Math.round(v)} €`,
-      parJour(d => (d >= a && d <= b) ? (parDate[d] || 0) : null), { monde: "argent" });
+      parJour(d => (d >= a && d <= b) ? (parDate[d] || 0) : null), { monde: "argent", sens: -1 });
   }
 
   // La série d'abstinence : sa longueur ce jour-là.
@@ -3262,6 +3326,15 @@ const rr = (x) => (x > 0 ? "+" : x < 0 ? "\u2212" : "") + Math.abs(x).toFixed(2)
 
 const CarteLien = ({ l }) => {
   const [voir, setVoir] = useState(false);
+  // De quel côté de la médiane envoyer Nour ? Trois règles, dans cet ordre :
+  //   1. si la mesure sait dans quel sens elle s'améliore, on suit ce sens
+  //      (se coucher plus TÔT, pas plus tard) ;
+  //   2. sinon, on vise le côté qui tire l'autre mesure vers son mieux à elle
+  //      (se lever plus tôt parce que le score monte) ;
+  //   3. sinon seulement, le côté haut, faute de mieux.
+  const viser = l.X.sens ? l.X.sens
+              : l.Y.sens ? Math.sign(l.r) * l.Y.sens
+              : 1;
   // Une habitude vaut 0 ou 1 : « 10 abdos valait en moyenne pas fait » ne
   // veut rien dire. Côté Y on passe donc en pourcentage de jours faits, et
   // côté X on dit « les jours où tu l'as faite » plutôt qu'un seuil. C'est la
@@ -3310,7 +3383,9 @@ const CarteLien = ({ l }) => {
       <div className="lien-exp">
         <b>À tester :</b> 14 jours où tu {l.X.binaire
           ? <>tiens <b>{l.X.label}</b> tous les jours</>
-          : <>pousses <b>{l.X.label}</b> au-dessus de {l.X.fmt(l.med)}</>}, puis compare{" "}
+          : viser > 0
+            ? <>pousses <b>{l.X.label}</b> au-dessus de {l.X.fmt(l.med)}</>
+            : <>tiens <b>{l.X.label}</b> en dessous de {l.X.fmt(l.med)}</>}, puis compare{" "}
         <b>{l.Y.label}</b> aux 14 jours d'avant.
       </div>
 
@@ -3367,14 +3442,14 @@ const moisDe = (dk) => {
 
 // Une mesure du récap : son identité, son monde, et le `sens` qui dit si
 // monter est un progrès. Voir comparerPeriodes dans stats.js.
-function mesuresPeriode({ jours, habits, completions, journal, workSess, sportLog, finance, health, streaks, score }) {
+function mesuresPeriode({ jours, habits, completions, journal, workSess, sportLog, finance, health, body, streaks, score }) {
   const out = [];
   const suivi = (d) => {
     const c = completions?.[d];
     return (c && Object.values(c).some(Boolean)) || !!journal?.[d];
   };
   const jSuivis = jours.filter(suivi);
-  const H = health || {};
+  const H = health || {}, B = body || {};
 
   const n1   = (x) => Math.round(x * 10) / 10;
   const hhmm = (x) => `${Math.floor(x)} h ${String(Math.round((x % 1) * 60)).padStart(2, "0")}`;
@@ -3437,13 +3512,12 @@ function mesuresPeriode({ jours, habits, completions, journal, workSess, sportLo
   }
 
   // ── Ce que mesure la montre ──────────────────────────────────────────────
-  add("sommeil", "Sommeil", "corps", 1, hhmm, d => { const m = H[d]?.sleepMin; return m == null ? null : m / 60; }, jours);
+  add("sommeil", "Sommeil", "corps", 1, hhmm, d => sommeilH(d, H, B), jours);
   add("eveil", "Éveil nocturne", "corps", -1, v => `${Math.round(v)} min`, d => H[d]?.awakeMin ?? null, jours);
-  add("lever", "Heure de réveil", "corps", 0, hhmm, d => {
-    const e = H[d]?.sleepEnd; if (!e) return null;
-    const t = new Date(e); if (isNaN(t)) return null;
-    return t.getHours() + t.getMinutes() / 60;
-  }, jours);
+  add("lever", "Heure de réveil", "corps", 0, hhmm, d => leverH(d, H, B), jours);
+  // Se coucher plus tôt est un progrès, et l'échelle part de 18 h : plus
+  // petit est donc mieux.
+  add("coucher", "Heure de coucher", "corps", -1, fmtCoucher, d => coucherH(d, H, B), jours);
   add("pas", "Pas", "corps", 1, v => `${Math.round(v).toLocaleString("fr-FR")} /j`, d => H[d]?.steps ?? null, jours);
   add("kcal", "Énergie active", "corps", 1, v => `${Math.round(v)} kcal/j`, d => H[d]?.activeKcal ?? null, jours);
   add("exo", "Minutes d'exercice", "corps", 1, v => `${Math.round(v)} min/j`, d => H[d]?.exerciseMin ?? null, jours);
@@ -3497,7 +3571,7 @@ const DeltaRecap = ({ l }) => {
   return <span className={`rec-delta ${cls}`}>{signe} {ecart}</span>;
 };
 
-function RecapSection({ habits, completions, journal, workSess, sportLog, finance, health, streaks, score, activeDayKey }) {
+function RecapSection({ habits, completions, journal, workSess, sportLog, finance, health, body, streaks, score, activeDayKey }) {
   const [echelle, setEchelle] = useState("semaine");   // semaine | mois
   const [recul, setRecul] = useState(0);               // 0 = période en cours
   const [toutVoir, setToutVoir] = useState(false);
@@ -3523,12 +3597,12 @@ function RecapSection({ habits, completions, journal, workSess, sportLog, financ
     const enCours = fin.length > 0 && fin.length < jours.length;
     const ecoules = fin.length ? fin : jours;
 
-    const arg = { habits, completions, journal, workSess, sportLog, finance, health, streaks, score };
+    const arg = { habits, completions, journal, workSess, sportLog, finance, health, body, streaks, score };
     const a = mesuresPeriode({ ...arg, jours: ecoules });
     const b = mesuresPeriode({ ...arg, jours: joursAvant });
     return { ...comparerPeriodes(a, b), jours, ecoules, joursAvant, enCours,
              vide: ecoules.length === 0 };
-  }, [echelle, recul, ancre, habits, completions, journal, workSess, sportLog, finance, health, streaks, score]);
+  }, [echelle, recul, ancre, habits, completions, journal, workSess, sportLog, finance, health, body, streaks, score]);
 
   const titre = (() => {
     const d = R.ecoules[0] || R.jours[0];
@@ -3869,7 +3943,7 @@ function Croisement({ vars, jours, controle }) {
 }
 
 // ─── LA SECTION ──────────────────────────────────────────────────────────────
-function LiensSection({ habits, completions, journal, workSess, finance, health, streaks, sportLog, score, activeDayKey }) {
+function LiensSection({ habits, completions, journal, workSess, finance, health, body, streaks, sportLog, score, activeDayKey }) {
   const [tout, setTout] = useState(false);
 
   const { liens, testes, nVars, span, suivis, vars, jours: fenetre, controle, manquent } = useMemo(() => {
@@ -3885,15 +3959,26 @@ function LiensSection({ habits, completions, journal, workSess, finance, health,
       const c = completions?.[d];
       return (c && Object.values(c).some(Boolean)) || !!journal?.[d] || !!health?.[d];
     };
-    let n = 0, i = 0;
-    for (; i < LIENS_JOURS_MAX; i++) {
-      if (estSuivi(addDays(fin, -i))) n++;
-      if (i >= LIENS_JOURS - 1 && n >= LIENS_SUIVIS_CIBLE) break;
-    }
-    const span = Math.min(LIENS_JOURS_MAX, Math.max(LIENS_JOURS, i + 1));
+    // On remonte jusqu'au PLUS ANCIEN jour suivi de la dernière année, et on
+    // s'arrête là : des mois antérieurs à ses débuts n'ajouteraient que du
+    // vide.
+    //
+    // La règle précédente s'arrêtait dès qu'elle tenait soixante jours
+    // suivis. Elle paraîssait prudente et elle coûtait cher : la fenêtre
+    // s'arrêtait fin juillet, et les quarante-sept nuits de sommeil notées
+    // d'avril à juin tombaient juste derrière le bord. Le moteur répondait
+    // « Sommeil : 1/25 jours » sur des données qui existaient.
+    //
+    // Élargir ne fausse rien : une paire n'est calculée que sur les jours où
+    // les DEUX mesures existent, son `n` est affiché, la correction de
+    // Benjamini-Hochberg tient compte du nombre de tests, et le retrait de la
+    // tendance commune neutralise la dérive lente sur un an.
+    let dernier = LIENS_JOURS - 1;
+    for (let i = 0; i < LIENS_JOURS_MAX; i++) if (estSuivi(addDays(fin, -i))) dernier = i;
+    const span = Math.min(LIENS_JOURS_MAX, Math.max(LIENS_JOURS, dernier + 1));
     const jours = Array.from({ length: span }, (_, k) => addDays(fin, k - (span - 1)));
     const suivis = jours.filter(estSuivi).length;
-    const { vars, manquent } = variablesQuotidiennes({ habits, completions, journal, workSess, finance, health, streaks, sportLog, score, jours });
+    const { vars, manquent } = variablesQuotidiennes({ habits, completions, journal, workSess, finance, health, body, streaks, sportLog, score, jours });
     // La série de contrôle : le score global du jour. Elle n'est pas croisée,
     // elle est RETIRÉE — c'est elle qui porte l'effet « ce jour-là j'étais
     // lancé », qui faisait paraître lié tout ce que Nour décide.
@@ -3906,7 +3991,7 @@ function LiensSection({ habits, completions, journal, workSess, finance, health,
     if (vars.length < 2) return { liens: [], testes: 0, nVars: vars.length, span, suivis, vars, jours, controle, manquent };
     const r = trouverLiens(vars, jours, (d) => addDays(d, -1), { controle });
     return { ...r, nVars: vars.length, span, suivis, vars, jours, controle, manquent };
-  }, [habits, completions, journal, workSess, finance, health, streaks, sportLog, score, activeDayKey]);
+  }, [habits, completions, journal, workSess, finance, health, body, streaks, sportLog, score, activeDayKey]);
 
   const montres = tout ? liens : liens.slice(0, 6);
 
@@ -4008,8 +4093,8 @@ function AnalyseTab({habits, completions, body, workSess, score, habitRateRange,
   const ORDRE_SEMAINE = [1, 2, 3, 4, 5, 6, 0];
 
   // ─── Period aggregates (all sections derive from these) ─────────
-  const stats     = useMemo(()=> computePeriodStats(periodDays, score, body, workSess), [periodDays, score, body, workSess]);
-  const prevStats = useMemo(()=> computePeriodStats(prevPeriodDays, score, body, workSess), [prevPeriodDays, score, body, workSess]);
+  const stats     = useMemo(()=> computePeriodStats(periodDays, score, body, workSess, health), [periodDays, score, body, workSess, health]);
+  const prevStats = useMemo(()=> computePeriodStats(prevPeriodDays, score, body, workSess, health), [prevPeriodDays, score, body, workSess, health]);
   const diff = stats.avg - prevStats.avg;
 
   // ─── Habit rates for this period ────────────────────────────────
@@ -4166,11 +4251,11 @@ function AnalyseTab({habits, completions, body, workSess, score, habitRateRange,
           « qu'est-ce qui marche ». Puis le reste, qui dit ce qui s'est passé. */}
       <RecapSection habits={habits} completions={completions} journal={journal}
                     workSess={workSess} sportLog={sportLog} finance={finance}
-                    health={health} streaks={streaks} score={score}
+                    health={health} body={body} streaks={streaks} score={score}
                     activeDayKey={activeDayKey}/>
 
       <LiensSection habits={habits} completions={completions} journal={journal}
-                    workSess={workSess} finance={finance} health={health}
+                    workSess={workSess} finance={finance} health={health} body={body}
                     streaks={streaks} sportLog={sportLog} score={score}
                     activeDayKey={activeDayKey}/>
 
@@ -4502,7 +4587,7 @@ const detectSport = (msg) => {
 
 // Mock AI fallback — triggered silently when the AI endpoint is unreachable.
 // Uses real user data to produce coherent, contextual replies without network.
-function mockReply(msg, sc, bodyT, tasks, sportLog, habits) {
+function mockReply(msg, sc, bodyT, tasks, sportLog, habits, nuitH) {
   const m = msg.toLowerCase();
   const activeTasks = (tasks||[]).filter(t=>!t.done);
   const urg = activeTasks.filter(t=>normPrio(t.priority||t.urgency)==="high");
@@ -4512,7 +4597,7 @@ function mockReply(msg, sc, bodyT, tasks, sportLog, habits) {
     return `Salut. Score du jour : **${sc.pct}%** (${sc.done}/${sc.total}). ${sc.nnOk?"Les non-négos tiennent.":"⚠ Un non-négo est cassé."} Tu veux analyser ta journée ou ajouter une tâche ?`;
 
   if (/analyse|7 jours|semaine|7 derniers/.test(m))
-    return `Analyse rapide :\n• Score du jour : **${sc.pct}%**\n• Non-négo : ${sc.nnDone}/${sc.nnTotal}\n• Sommeil : ${bodyT.sleep??"?"}h\n• Tâches actives : ${activeTasks.length} (dont ${urg.length} urgentes)\n• Sport récent : ${recentSport.length} séance${recentSport.length>1?"s":""}\n\n${sc.pct>=80?"Momentum solide — continue.":sc.pct>=60?"Correct. Verrouille les non-négos demain.":"Priorité : lock les non-négos avant tout le reste."}`;
+    return `Analyse rapide :\n• Score du jour : **${sc.pct}%**\n• Non-négo : ${sc.nnDone}/${sc.nnTotal}\n• Sommeil : ${nuitH != null ? `${Math.round(nuitH * 10) / 10}h` : "pas encore mesur\u00e9"}\n• Tâches actives : ${activeTasks.length} (dont ${urg.length} urgentes)\n• Sport récent : ${recentSport.length} séance${recentSport.length>1?"s":""}\n\n${sc.pct>=80?"Momentum solide — continue.":sc.pct>=60?"Correct. Verrouille les non-négos demain.":"Priorité : lock les non-négos avant tout le reste."}`;
 
   if (/priorité|urgent|important|aujourd'?hui/.test(m)) {
     if (urg.length === 0) return activeTasks.length ? `Aucune tâche urgente. Tu as ${activeTasks.length} tâches actives — attaque la première : **${activeTasks[0].title}**.` : "Aucune tâche urgente ni active. Journée ouverte — concentre-toi sur les non-négos.";
@@ -4520,8 +4605,12 @@ function mockReply(msg, sc, bodyT, tasks, sportLog, habits) {
   }
 
   if (/sommeil|sleep|dormi|fatigue/.test(m)) {
-    const h = bodyT.sleep;
-    if (!h) return "Pas encore de données sommeil aujourd'hui. Renseigne coucher + réveil en haut de Today.";
+    // Le texte renvoyait vers « coucher + réveil en haut de Today » : cet
+    // écran n'existe plus depuis le 6 décembre 2026. Dire la vérité — la
+    // nuit vient de la montre — au lieu d'envoyer Nour chercher un bouton
+    // qu'il ne trouvera pas.
+    const h = nuitH != null ? Math.round(nuitH * 10) / 10 : null;
+    if (!h) return "Pas de nuit mesurée pour ce jour. C'est le raccourci iOS qui envoie le sommeil à Growth : s'il n'a pas tourné, il n'y a rien à lire.";
     if (h >= 7.5) return `**${h}h** de sommeil — parfait. Tu as le carburant pour performer.`;
     if (h >= 6) return `**${h}h** — acceptable mais pas optimal. Vise 7h30 min.`;
     return `**${h}h** — dette de sommeil. Couche-toi 30min plus tôt ce soir.`;
@@ -4719,7 +4808,7 @@ function useDictation({ lang = "fr-FR" } = {}) {
 }
 
 // ─── AgentChat: the chat panel itself (used inside FloatingAgent) ────────────
-function AgentChat({habits,setHabits,completions,toggle,body,tasks,setTasks,profile,score,activeDayKey,sportLog,setSportLog,goals}) {
+function AgentChat({habits,setHabits,completions,toggle,body,health,tasks,setTasks,profile,score,activeDayKey,sportLog,setSportLog,goals}) {
   const [msgs, setMsgs] = useState([]);
   const [input, setInput] = useState("");
   const [loading, setLoading] = useState(false);
@@ -4731,16 +4820,16 @@ function AgentChat({habits,setHabits,completions,toggle,body,tasks,setTasks,prof
 
   const parseAction = (msg) => {
     const m = msg.toLowerCase().trim();
-    let r = msg.match(/^(?:ajoute|crée|create|add)\s+(?:une\s+)?t[âa]che\s*[:\-]?\s+(.+)$/i);
+    let r = msg.match(/^(?:ajoute|crée|create|add)\s+(?:une\s+)?t[âa]che\s*[:-]?\s+(.+)$/i);
     if (r) return {type:"add_task", title: r[1].trim()};
-    r = msg.match(/^(?:ajoute|crée|create|add)\s+(?:une\s+)?(?:habitude|routine)\s*[:\-]?\s+(.+)$/i);
+    r = msg.match(/^(?:ajoute|crée|create|add)\s+(?:une\s+)?(?:habitude|routine)\s*[:-]?\s+(.+)$/i);
     if (r) {
       const rest = r[1].trim();
       let cat = "Discipline";
       for (const k of Object.keys(CATS)) if (m.includes(k.toLowerCase())) cat = k;
       return {type:"add_habit", label: rest, cat, nn: /non.?n[ée]go/.test(m), freq:"daily"};
     }
-    r = msg.match(/^(?:supprime|enlève|retire|remove|delete)\s+(?:l['’]\s*)?(?:habitude|routine)\s*[:\-]?\s+(.+)$/i);
+    r = msg.match(/^(?:supprime|enlève|retire|remove|delete)\s+(?:l['’]\s*)?(?:habitude|routine)\s*[:-]?\s+(.+)$/i);
     if (r) return {type:"remove_habit", label: r[1].trim()};
     r = msg.match(/^(?:retire|enlève|supprime)\s+(.+?)\s+(?:le\s+)?(dimanche|lundi|mardi|mercredi|jeudi|vendredi|samedi)s?$/i);
     if (r) {
@@ -4839,7 +4928,12 @@ function AgentChat({habits,setHabits,completions,toggle,body,tasks,setTasks,prof
 
   const buildCtx = useCallback(()=>{
     const sc = score(activeDayKey);
-    const bodyT = body[activeDayKey]||{};
+    // Le contexte envoyé à l'IA disait « Sommeil: ?h » tous les jours : il
+    // lisait `body[].sleep`, que plus rien n'écrit. L'IA raisonnait donc
+    // sans jamais connaître une seule nuit.
+    const nuitH  = sommeilH(activeDayKey, health, body);
+    const couche = coucherH(activeDayKey, health, body);
+    const leve   = leverH(activeDayKey, health, body);
     const urgTasks = tasks.filter(t=>!t.done && normPrio(t.priority||t.urgency)==="high");
     const recentSport = (sportLog||[]).slice(0,5).map(s=>`${s.type} ${s.date}${s.distance?` ${s.distance}km`:""}${s.duration?` ${s.duration}min`:""}${s.rounds?` ${s.rounds}rounds`:""}`).join(" | ");
     const habitList = habits.map(h=>`${h.label} (${h.cat}${h.nn?", NN":""})`).join(", ");
@@ -4847,7 +4941,7 @@ function AgentChat({habits,setHabits,completions,toggle,body,tasks,setTasks,prof
 
 CONTEXTE ${activeDayKey}:
 - Score: ${sc.pct}% (${sc.done}/${sc.total}) | Non-négo: ${sc.nnDone}/${sc.nnTotal} ${!sc.nnOk?"[broken]":"OK"}
-- Sommeil: ${bodyT.sleep??"?"}h (couché ${bodyT.bedTime??"?"}, levé ${bodyT.wakeTime??"?"})
+- Sommeil: ${nuitH != null ? `${Math.round(nuitH * 10) / 10}h` : "non mesuré"} (couché ${couche != null ? fmtCoucher(couche) : "?"}, levé ${leve != null ? `${Math.floor(leve)} h ${String(Math.round((leve % 1) * 60)).padStart(2, "0")}` : "?"})
 - Profil: ${profile.age||"?"}a ${profile.weight||"?"}kg | Objectif: ${profile.goal||"—"}
 
 HABITUDES: ${habitList}
@@ -4857,7 +4951,7 @@ SPORT RÉCENT: ${recentSport||"Aucun"}
 OBJECTIFS 2026: ${(goals||[]).map(g=>`[${g.level}] ${g.title}`).join(" | ")||"Aucun"}
 
 Sois précis, basé sur les vraies données.`;
-  },[score,activeDayKey,body,tasks,sportLog,profile,habits,goals]);
+  },[score,activeDayKey,body,health,tasks,sportLog,profile,habits,goals]);
 
   const send = async (overrideInput) => {
     const msg = overrideInput || input;
@@ -4894,7 +4988,7 @@ Sois précis, basé sur les vraies données.`;
       }
     } catch {
       // Silent fallback — never show a raw error
-      setMsgs(prev => [...prev, {role:"assistant", content: mockReply(msg, score(activeDayKey), body[activeDayKey]||{}, tasks, sportLog, habits)}]);
+      setMsgs(prev => [...prev, {role:"assistant", content: mockReply(msg, score(activeDayKey), body[activeDayKey]||{}, tasks, sportLog, habits, sommeilH(activeDayKey, health, body))}]);
     } finally {
       setLoading(false);
     }

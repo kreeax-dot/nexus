@@ -97,6 +97,15 @@ durée.
 Cibles tactiles : 42 px minimum (`Btn`), 44 px pour un contrôle isolé.
 Champs de saisie à **16 px minimum** : en dessous, iOS zoome à la saisie.
 
+**Toujours l'unité.** `margin-bottom:14` n'est pas une marge de 14 px, c'est
+une déclaration invalide : le navigateur la jette en entier, en silence. La
+jauge de catégorie est restée collée à la première habitude à cause de ça.
+Un espacement qui « ne prend pas » : regarder l'unité avant tout le reste.
+
+**Pas d'accent grave dans un commentaire CSS.** La feuille vit dans un
+littéral de gabarit à l'intérieur de `src/App.jsx` ; un accent grave, même
+en commentaire, le ferme et casse le build.
+
 ---
 
 ## Les pièces

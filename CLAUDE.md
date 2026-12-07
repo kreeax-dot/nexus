@@ -67,7 +67,7 @@ bruit pur passaient.
 Il n'y a **pas** de typecheck : le projet est en JavaScript. Le contrôle
 avant de pousser, c'est `npm run build` **et** `npm test`.
 
-`npm run lint` remonte **15 erreurs et 5 avertissements** — c'est la
+`npm run lint` remonte **5 erreurs et 5 avertissements** — c'est la
 référence : si le compte monte, c'est que le changement en cours en a ajouté.
 Elles sont antérieures au rapatriement (essentiellement
 `react-hooks/set-state-in-effect`) et ne bloquent pas le build. Ne pas les « corriger » en
@@ -413,10 +413,21 @@ arithmétique (une habitude et un score), un bandeau rouge le dit.
 (« Sommeil · 1/25 j »). Sans ça la page répond « aucun lien » à une question
 qu'elle n'a jamais pu poser.
 
-La fenêtre est **adaptative** : elle recule depuis le jour actif jusqu'à
-tenir 60 jours suivis, au maximum un an. Une fenêtre fixe de 90 jours ne
-trouvait rien, parce que les trois derniers mois de 2026 étaient presque
-vides — alors que six mois de données existaient juste derrière.
+La fenêtre est **adaptative** : elle part de 90 jours et recule depuis le
+jour actif jusqu'au dernier jour suivi trouvé, au maximum un an
+(`LIENS_JOURS` = 90, `LIENS_JOURS_MAX` = 365). Une fenêtre fixe de 90 jours
+ne trouvait rien, parce que les trois derniers mois de 2026 étaient presque
+vides — alors que six mois de données existaient juste derrière. Une
+première version s'arrêtait dès qu'elle tenait 60 jours suivis : elle
+coupait au 27 juillet, c'est-à-dire **juste avant** les 48 nuits saisies à
+la main. Ne pas remettre de plafond sur le nombre de jours suivis — le coût
+du calcul est négligeable et la donnée manquante, elle, ne revient pas.
+
+Chaque mesure porte aussi un **`sens`** (+1 monter est un progrès, −1
+descendre l'est, 0 on ne juge pas). Il sert à l'expérience proposée sous
+chaque carte : sans lui, une carte qui venait de montrer « se coucher tard
+= prières manquées » proposait d'aller se coucher ENCORE plus tard. Un
+conseil à l'envers est pire qu'une absence de conseil.
 
 Deux habitudes cochées dans la même séance sont fortement liées sans rien
 apprendre : elles ne sont pas cachées, mais passent après les liens qui
@@ -558,11 +569,36 @@ retiré des routines en pause.
   inaccessibles. Le modèle de données est intact : tout revient avec la
   section sommeil alimentée par la montre. Le code est dans l'historique git.
 
-- **Un seul fichier de 4 100 lignes.** Avant d'éditer `src/App.jsx`, repérer
+- **Le sommeil a DEUX sources, et il faut toujours passer par les
+  fonctions.** `health[jour].sleepMin` (la montre) et `body[jour].sleep` /
+  `bedTime` / `wakeTime` (saisi à la main, du temps où la carte Sommeil
+  existait). Tout ce qui lit une nuit passe par `sommeilH(dk, health, body)`,
+  `leverH(...)` ou `coucherH(...)` : la montre d'abord, la saisie manuelle
+  ensuite. Le code qui ne regardait que `health` ignorait **48 nuits
+  saisies à la main entre le 23 avril et le 29 septembre 2026** — la tuile
+  « Sommeil moyen » affichait « — » depuis toujours, l'agent IA répondait
+  « ? » quand on lui demandait le sommeil, et le moteur d'associations n'a
+  jamais vu une seule nuit. La donnée était là, intacte, depuis des mois.
+  `coucherH` décale les heures de 18 h (`DEPUIS`) pour que minuit et demi
+  soit « plus tard » que 23 h et non « seize heures plus tôt » ; `fmtCoucher`
+  fait le chemin inverse pour l'affichage.
+
+- **Un seul fichier de 7 800 lignes.** Avant d'éditer `src/App.jsx`, repérer
   la section par `grep -n` plutôt que de lire le fichier entier.
 
-- **Le bundle fait 772 Ko** (231 Ko gzip) et Vite le signale à chaque build.
+- **Le bundle fait 786 Ko** (235 Ko gzip) et Vite le signale à chaque build.
   C'est connu, ce n'est pas une régression.
+
+- **Une longueur sans unité en CSS fait jeter la déclaration ENTIÈRE**, sans
+  le moindre message. `margin-bottom:14` (au lieu de `14px`) ne met pas de
+  marge et n'en signale rien : la jauge de catégorie est restée collée à la
+  première habitude. Si un espacement « ne prend pas », vérifier l'unité
+  avant de chercher ailleurs.
+
+- **Un accent grave dans un commentaire CSS casse le build.** La feuille est
+  injectée par un littéral `<style>{` + accent grave + `…}`. Un accent grave
+  à l'intérieur — même dans un commentaire — ferme le littéral et le build
+  échoue sur une erreur de syntaxe sans rapport apparent.
 
 ## Sauvegardes
 
