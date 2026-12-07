@@ -380,6 +380,54 @@ Garde-fous : le dit exact est toujours recopié dans les notes de la tâche, et
 si le nettoyage a tout emporté, on garde le texte brut. La tâche porte
 `draft: true` et un badge **BROUILLON** jusqu'à la première édition.
 
+## Les tâches : DEUX dates, et un ordre à la main
+
+- **`scheduledFor` — « À faire le »** : le jour où Nour s'y met. C'est elle
+  qui pose la tâche sur l'accueil (`todayFor` fait la même chose, à la main,
+  sans toucher aux dates) et qui déclenche le rappel du matin.
+- **`due` — « Échéance »** : la limite, après quoi c'est trop tard.
+
+Son exemple, mot pour mot : rentré à Nice le 8, avion le 10, des choses à
+faire le 8 ou le 9 avec une limite au 10. Une seule date ne pouvait pas dire
+ça — et comme c'était `scheduledFor` qui portait l'étiquette « Échéance »,
+une tâche planifiée tôt avait l'air en retard dès le lendemain.
+
+**Le retard se juge sur `due` quand elle existe**, sinon sur `scheduledFor`.
+Une tâche prévue lundi et faisable jusqu'à vendredi n'est PAS en retard
+mardi : l'afficher en rouge apprendrait à ignorer le rouge.
+
+**`ordre`** porte le rangement manuel, et « Mon ordre » est le tri par
+défaut : c'est la question que Nour se pose en ouvrant la page. Une tâche
+sans `ordre` (donc toute tâche neuve) passe devant.
+
+Le glisser-déposer se fait par une **poignée** (`⠿`), pas par un appui long
+sur la carte : sur un téléphone, un appui long qui devient un glissement se
+bat avec le défilement, et on déplace une tâche en voulant faire défiler. La
+poignée porte `touch-action:none` ; partout ailleurs la page défile.
+
+Pendant le geste on ne garde **aucune copie** de l'ordre : chaque échange
+écrit `ordre` sur les tâches, donc la liste affichée EST l'ordre courant.
+C'est ce qui permet qu'elle bouge sous le doigt sans se désynchroniser.
+
+`Card` accepte `...reste` pour que `data-tache` arrive dans le DOM — sans ça
+il disparaissait en silence et le glisser ne trouvait jamais la ligne
+survolée.
+
+## Ce qui se dit à l'écran, et ce qui n'a rien à y faire
+
+Règle de Nour, le 7 décembre 2026 : **l'application doit se lire comme si
+elle était présentée sur l'App Store.** Rien sur la plomberie — ni Raccourcis,
+ni le serveur, ni Firestore, ni les abonnements. « Qu'est-ce que quelqu'un
+aurait à faire de cette info ? »
+
+Ce qui reste à l'écran, c'est ce qui change quelque chose pour lui :
+l'écran Notifications dit les heures des rappels et, dans Safari, qu'il faut
+ajouter Growth à l'écran d'accueil (sans ça le bouton ne marcherait pas). Le
+bandeau d'erreur dit que les données sont intactes et que rien ne sera
+écrasé ; le chemin Firebase exact est là mais en petit, parce qu'il est le
+seul à pouvoir débloquer ça. Tout le « pourquoi c'est construit comme ça »
+vit ici, dans ce fichier, et dans les commentaires du code.
+
 ## Rythmes d'habitudes (`freq`)
 
 Trois formes, dans l'éditeur de routine :

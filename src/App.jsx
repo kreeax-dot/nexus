@@ -594,13 +594,16 @@ const heatTextColor = pct => pct >= 85 ? ON_GOLD : C.text2;
 // ─── UI PRIMITIVES ────────────────────────────────────────────────────────────
 // Card: glass surface with subtle gradient + hairline border.
 // `glow` adds a soft neon green halo for emphasis (hero cards, today score).
-const Card = ({children,style={},glow=false,onClick,className=""}) => (
+// `...reste` existe pour les attributs `data-*` : sans lui, un `data-tache`
+// posé par l'appelant disparaissait en silence, et le glisser-déposer des
+// tâches ne trouvait jamais la ligne survolée.
+const Card = ({children,style={},glow=false,onClick,className="",...reste}) => (
   // Le verre lui-même (fond, flou, filet, ombres) vit dans la classe CSS
   // `.glass`, pas ici : un pseudo-élément est le seul moyen d'avoir une arête
   // haute éclairée, et un style inline ne peut pas en poser. Ce qui reste en
   // inline (padding, rayon, surcharges du site d'appel) garde la priorité.
   <div onClick={onClick} className={`growth-card glass${glow?" glass-gold":""} ${className}`}
-    style={{padding:16, borderRadius:R.lg, ...style}}>{children}</div>
+    style={{padding:16, borderRadius:R.lg, ...style}} {...reste}>{children}</div>
 );
 
 const Btn = ({children,onClick,variant="primary",style={},disabled=false,type="button"}) => {
@@ -2195,12 +2198,17 @@ export default function App() {
             }}>
               <Icon name="alert" size={16} color={C.red} style={{flexShrink:0,marginTop:1}}/>
               <div style={{lineHeight:1.55,minWidth:0}}>
-                <div style={{fontWeight:700,color:C.red,marginBottom:4}}>Accès Firestore refusé (permission-denied)</div>
+                <div style={{fontWeight:700,color:C.red,marginBottom:4}}>Connexion refusée</div>
                 <div style={{color:C.text2}}>
-                  Tes données sont intactes côté serveur — c'est l'<b>accès</b> qui est bloqué par les règles de sécurité.
-                  Va sur <span style={{color:C.gold,fontWeight:700}}>console.firebase.google.com</span> → projet <b>nexus-3ffb3</b> →
-                  Firestore → onglet <b>Rules</b>, et autorise <code style={{background:C.bg2,padding:"1px 5px",borderRadius:4,fontSize:11}}>users/ndz_nexus/data/{`{key}`}</code>.
-                  Aucune écriture ne sera tentée tant que ce n'est pas réglé.
+                  Tes données sont intactes, mais Growth n'y a pas accès pour l'instant.
+                  Rien ne sera enregistré tant que ce n'est pas rétabli — donc rien ne peut être écrasé.
+                </div>
+                {/* Le chemin technique, en petit : Nour est le seul à pouvoir
+                    débloquer ça, et sans l'adresse exacte il est coincé. Mais
+                    ce n'est pas la première chose à lire. */}
+                <div style={{color:C.text4,fontSize:11,marginTop:8,lineHeight:1.5}}>
+                  console.firebase.google.com → nexus-3ffb3 → Firestore → Rules →
+                  autoriser <code style={{background:C.bg2,padding:"1px 5px",borderRadius:4,fontSize:11}}>users/ndz_nexus/data/{`{key}`}</code>
                 </div>
               </div>
             </div>
@@ -2214,7 +2222,7 @@ export default function App() {
             }}>
               <div style={{width:14,height:14,border:`2px solid ${C.gold}`,borderTopColor:"transparent",borderRadius:"50%",animation:"sp 1s linear infinite",flexShrink:0}}/>
               <div style={{lineHeight:1.45}}>
-                Synchronisation Cloud en cours — mode lecture seule, tes données ne risquent rien.
+                Chargement de tes données…
               </div>
             </div>
           ) : null}
@@ -2822,10 +2830,21 @@ function TasksTab({tasks,setTasks,projects,setProjects}) {
   const [filter, setFilter] = useState("all");
   const [showDone, setShowDone] = useState(false);
   // Default sort: IMPORTANCE (high → medium → low) per product spec.
-  const [sortBy, setSortBy] = useState("priority"); // priority | project | date_asc | date_desc | due
+  // « Mon ordre » par défaut : c'est la question que Nour se pose en ouvrant
+  // la page — dans quel ordre je fais ça — et aucun tri automatique n'y
+  // répond à sa place.
+  const [sortBy, setSortBy] = useState("manuel"); // manuel | priority | project | date_asc | date_desc | due
   const [sortOpen, setSortOpen] = useState(false);
 
-  const empty = {title:"",priority:"medium",project:"",scheduledFor:"",notes:""};
+  // DEUX DATES, et elles ne disent pas la même chose.
+  //   scheduledFor — le jour où Nour a décidé de s'y mettre. C'est elle qui
+  //     fait apparaître la tâche sur l'accueil et qui déclenche le rappel.
+  //   due          — la limite, après quoi il est trop tard.
+  // Son exemple : rentré à Nice le 8, avion le 10. Des tâches à faire le 8 ou
+  // le 9, échéance le 10. Une seule date ne pouvait pas dire ça — et comme
+  // c'est `scheduledFor` qui portait l'étiquette « Échéance », une tâche
+  // planifiée tôt avait l'air en retard dès le lendemain.
+  const empty = {title:"",priority:"medium",project:"",scheduledFor:"",due:"",notes:""};
   const [d, setD] = useState(empty);
 
   // ── Capture vocale d'une tâche ────────────────────────────────────────────
@@ -2888,6 +2907,45 @@ function TasksTab({tasks,setTasks,projects,setProjects}) {
   // Backwards-compat alias for older call-sites.
   const assignToToday = toggleTaskToday;
 
+  // ── Ranger à la main ─────────────────────────────────────────────────────
+  // Une poignée, et pas un appui long sur la carte entière : sur un téléphone,
+  // un appui long qui se transforme en glissement se bat avec le défilement de
+  // la page, et on finit par déplacer une tâche en voulant simplement faire
+  // défiler. La poignée porte `touch-action:none`, donc le doigt qui s'y pose
+  // ne fait jamais défiler — et partout ailleurs la page défile normalement.
+  const [glisse, setGlisse] = useState(null);     // id en cours de déplacement
+
+  // On n'garde AUCUNE copie de l'ordre pendant le geste. Chaque échange écrit
+  // `ordre` sur les tâches, donc la liste affichée EST l'ordre courant : la
+  // relire à chaque mouvement évite la copie qui se désynchronise, et c'est
+  // ce qui permet que la liste bouge sous le doigt.
+  const poserOrdre = (ids) => setTasks(prev => (prev||[]).map(t => {
+    const i = ids.indexOf(t.id);
+    return i === -1 ? t : {...t, ordre: i};
+  }));
+
+  const debutGlisse = (e, id) => {
+    e.preventDefault();
+    setGlisse(id);
+    try { e.target.setPointerCapture(e.pointerId); } catch { /* sans capture, ça marche aussi */ }
+    if (navigator.vibrate) navigator.vibrate(8);
+  };
+
+  const pendantGlisse = (e, ids) => {
+    if (!glisse) return;
+    const sous = document.elementFromPoint(e.clientX, e.clientY);
+    const ligne = sous && sous.closest("[data-tache]");
+    const cible = ligne && ligne.getAttribute("data-tache");
+    if (!cible || cible === glisse) return;
+    const l = [...ids];
+    const de = l.indexOf(glisse), vers = l.indexOf(cible);
+    if (de === -1 || vers === -1) return;
+    l.splice(vers, 0, l.splice(de, 1)[0]);
+    poserOrdre(l);
+  };
+
+  const finGlisse = () => setGlisse(null);
+
   const addProject = () => {
     const v = newProject.trim();
     if (!v) return;
@@ -2945,8 +3003,18 @@ function TasksTab({tasks,setTasks,projects,setProjects}) {
     // Date sorts = CREATION DATE ONLY
     if (sortBy === "date_asc")  return createdKey(a) - createdKey(b); // oldest first
     if (sortBy === "date_desc") return createdKey(b) - createdKey(a); // newest first
-    // Échéance = closest due date first, undated pushed to the end
-    if (sortBy === "due")       return (a.scheduledFor||FAR).localeCompare(b.scheduledFor||FAR);
+    // Mon ordre : celui que Nour a posé à la main. Une tâche jamais rangée
+    // (donc toute tâche neuve) passe devant — c'est ce qu'on vient d'écrire,
+    // on veut le voir.
+    if (sortBy === "manuel") {
+      const oa = Number.isFinite(a.ordre) ? a.ordre : -1;
+      const ob = Number.isFinite(b.ordre) ? b.ordre : -1;
+      if (oa !== ob) return oa - ob;
+      return createdKey(b) - createdKey(a);
+    }
+    // Échéance = la limite d'abord, et à défaut le jour prévu.
+    if (sortBy === "due")
+      return (a.due||a.scheduledFor||FAR).localeCompare(b.due||b.scheduledFor||FAR);
     // project: priority then creation order inside each group
     const pa = PRIORITY[normPrio(a.priority||a.urgency)].order;
     const pb = PRIORITY[normPrio(b.priority||b.urgency)].order;
@@ -2959,6 +3027,7 @@ function TasksTab({tasks,setTasks,projects,setProjects}) {
     : null;
 
   const SORTS = [
+    {id:"manuel",    label:"Mon ordre",      icon:"filter"},
     {id:"project",   label:"Projet",         icon:"briefcase"},
     {id:"date_asc",  label:"Date ↑ (anciens)", icon:"calendar"},
     {id:"date_desc", label:"Date ↓ (récents)", icon:"calendar"},
@@ -3075,7 +3144,9 @@ function TasksTab({tasks,setTasks,projects,setProjects}) {
         </Card>
       )}
 
-      {byProject ? Object.entries(byProject).map(([proj, ts])=>(
+      {byProject ? Object.entries(byProject).map(([proj, ts])=>{
+        const ids = ts.map(x=>x.id);
+        return (
         <div key={proj}>
           <div style={{fontSize:11,fontWeight:600,color:C.text3,letterSpacing:0.6,marginBottom:8,padding:"0 4px",display:"flex",justifyContent:"space-between",alignItems:"center"}}>
             <span>{proj === "Sans projet" ? "SANS PROJET" : proj.toUpperCase()} · {ts.length}</span>
@@ -3085,45 +3156,63 @@ function TasksTab({tasks,setTasks,projects,setProjects}) {
                 maintenant dans la feuille Projets, qui les voit tous. */}
           </div>
           <div style={{display:"flex",flexDirection:"column",gap:8}}>
-            {ts.map(t => <TaskCard key={t.id} task={t} setTasks={setTasks} onAssignToday={()=>assignToToday(t.id)} onEdit={()=>{setD({title:t.title,priority:normPrio(t.priority||t.urgency),project:t.project||"",scheduledFor:t.scheduledFor||"",notes:t.notes||""});setEditTask(t);setForm("edit");}}/>)}
+            {ts.map(t => <TaskCard key={t.id} task={t} setTasks={setTasks} onAssignToday={()=>assignToToday(t.id)}
+              onEdit={()=>{setD({title:t.title,priority:normPrio(t.priority||t.urgency),project:t.project||"",scheduledFor:t.scheduledFor||"",due:t.due||"",notes:t.notes||""});setEditTask(t);setForm("edit");}}
+              triable={sortBy==="manuel"} glisse={glisse===t.id}
+              onPoignee={e=>debutGlisse(e, t.id)}
+              onBouge={e=>pendantGlisse(e, ids)} onLache={finGlisse}/>)}
           </div>
         </div>
-      )) : (
+      );}) : (() => { const ids = displayed.map(x=>x.id); return (
         <div style={{display:"flex",flexDirection:"column",gap:8}}>
-          {displayed.map(t => <TaskCard key={t.id} task={t} setTasks={setTasks} onAssignToday={()=>assignToToday(t.id)} onEdit={()=>{setD({title:t.title,priority:normPrio(t.priority||t.urgency),project:t.project||"",scheduledFor:t.scheduledFor||"",notes:t.notes||""});setEditTask(t);setForm("edit");}}/>)}
+          {displayed.map(t => <TaskCard key={t.id} task={t} setTasks={setTasks} onAssignToday={()=>assignToToday(t.id)}
+              onEdit={()=>{setD({title:t.title,priority:normPrio(t.priority||t.urgency),project:t.project||"",scheduledFor:t.scheduledFor||"",due:t.due||"",notes:t.notes||""});setEditTask(t);setForm("edit");}}
+              triable={sortBy==="manuel"} glisse={glisse===t.id}
+              onPoignee={e=>debutGlisse(e, t.id)}
+              onBouge={e=>pendantGlisse(e, ids)} onLache={finGlisse}/>)}
         </div>
-      )}
+      ); })()}
 
       {form && (
-        <Modal title={editTask?"Modifier la tâche":"Nouvelle tâche"} onClose={()=>{setForm(null);setEditTask(null);}}>
+        <Modal wide title={editTask?"La tâche":"Nouvelle tâche"} onClose={()=>{setForm(null);setEditTask(null);}}>
           <div style={{display:"flex",flexDirection:"column",gap:12}}>
             <FInput label="TITRE *" value={d.title} onChange={e=>setD(p=>({...p,title:e.target.value}))} placeholder="Que faut-il faire ?"/>
             <div style={{display:"grid",gridTemplateColumns:"1fr 1fr",gap:10}}>
               <FSelect label="IMPORTANCE" value={d.priority} onChange={e=>setD(p=>({...p,priority:e.target.value}))} options={Object.entries(PRIORITY).map(([k,v])=>({value:k,label:v.label}))}/>
               <FSelect label="PROJET" value={d.project} onChange={e=>setD(p=>({...p,project:e.target.value}))} options={[{value:"",label:"— Aucun —"},...allProjects.map(p=>({value:p,label:p}))]}/>
             </div>
-            {/* ÉCHÉANCE — optional. A "Retirer" button clears the field so the task has no due date. */}
-            <div>
-              <div style={{display:"flex",alignItems:"center",justifyContent:"space-between",gap:8,marginBottom:6}}>
-                <div style={{fontSize:11,color:C.text3,fontWeight:600,letterSpacing:0.4}}>ÉCHÉANCE</div>
-                {d.scheduledFor && (
-                  <button
-                    type="button"
-                    onClick={()=>setD(p=>({...p,scheduledFor:""}))}
-                    style={{background:"transparent",border:`1px solid ${C.border2}`,borderRadius:999,color:C.text3,fontSize:11,fontWeight:600,padding:"3px 9px",cursor:"pointer",fontFamily:FONT,display:"inline-flex",alignItems:"center",gap:4,transition:"all .15s"}}
-                    onMouseEnter={e=>{e.currentTarget.style.borderColor=C.red+"50";e.currentTarget.style.color=C.red;}}
-                    onMouseLeave={e=>{e.currentTarget.style.borderColor=C.border2;e.currentTarget.style.color=C.text3;}}>
-                    <Icon name="x" size={10}/> Retirer la date
-                  </button>
-                )}
-              </div>
-              <input
-                type="date"
-                value={d.scheduledFor||""}
-                onChange={e=>setD(p=>({...p,scheduledFor:e.target.value}))}
-                style={{background:C.bg2,border:`1px solid ${C.border2}`,borderRadius:10,color:C.text,padding:"11px 13px",fontSize:14,outline:"none",fontFamily:FONT,width:"100%",colorScheme:"dark"}}/>
+
+            {/* Les deux dates côte à côte, avec ce qu'elles veulent dire écrit
+                dessous. Séparées, elles n'ont plus besoin d'être expliquées à
+                chaque fois — mais la première fois, si. */}
+            <div style={{display:"grid",gridTemplateColumns:"1fr 1fr",gap:10}}>
+              <ChampDate
+                label="À FAIRE LE" aide="Le jour où tu t'y mets. C'est lui qui met la tâche sur ton accueil et déclenche le rappel."
+                value={d.scheduledFor} onChange={v=>setD(p=>({...p,scheduledFor:v}))}/>
+              <ChampDate
+                label="ÉCHÉANCE" aide="La limite. Après, c'est trop tard."
+                value={d.due} onChange={v=>setD(p=>({...p,due:v}))}/>
             </div>
-            <FText label="NOTES" value={d.notes} onChange={e=>setD(p=>({...p,notes:e.target.value}))}/>
+            {d.scheduledFor && d.due && d.due < d.scheduledFor && (
+              <div style={{fontSize:12,color:C.orange,lineHeight:1.5}}>
+                La limite tombe avant le jour prévu — tu t'y mettrais après qu'il soit trop tard.
+              </div>
+            )}
+
+            <div>
+              <div style={{fontSize:11,color:C.text3,fontWeight:600,letterSpacing:0.4,marginBottom:7}}>NOTES</div>
+              <textarea
+                value={d.notes}
+                onChange={e=>setD(p=>({...p,notes:e.target.value}))}
+                rows={12}
+                placeholder="Tout ce qu'il faut savoir pour la faire : liens, numéros, étapes, ce que tu as déjà tenté…"
+                style={{
+                  background:C.bg2,border:`1px solid ${C.border2}`,borderRadius:R.sm,color:C.text,
+                  padding:"13px 14px",fontSize:16,outline:"none",fontFamily:FONT,width:"100%",
+                  lineHeight:1.65,resize:"vertical",minHeight:200,boxSizing:"border-box",
+                }}/>
+            </div>
+
             <div style={{display:"flex",gap:10}}>
               <Btn onClick={()=>{setForm(null);setEditTask(null);}} variant="ghost" style={{flex:1}}>Annuler</Btn>
               <Btn onClick={save} style={{flex:2}}>Enregistrer</Btn>
@@ -3210,12 +3299,39 @@ function TasksTab({tasks,setTasks,projects,setProjects}) {
   );
 }
 
-const TaskCard = ({task,setTasks,onEdit,onAssignToday}) => {
+// Un champ date avec son bouton « retirer » : il y en a deux maintenant, et
+// deux copies du même bloc divergent au premier correctif.
+const ChampDate = ({label, aide, value, onChange}) => (
+  <div>
+    <div style={{display:"flex",alignItems:"center",justifyContent:"space-between",gap:6,marginBottom:6}}>
+      <div style={{fontSize:11,color:C.text3,fontWeight:600,letterSpacing:0.4}}>{label}</div>
+      {value && (
+        <button type="button" onClick={()=>onChange("")} aria-label={`Retirer ${label.toLowerCase()}`}
+          style={{background:"transparent",border:"none",color:C.text4,cursor:"pointer",
+                  padding:2,fontFamily:FONT,display:"inline-flex",alignItems:"center"}}>
+          <Icon name="x" size={12}/>
+        </button>
+      )}
+    </div>
+    <input type="date" value={value||""} onChange={e=>onChange(e.target.value)}
+      style={{background:C.bg2,border:`1px solid ${C.border2}`,borderRadius:10,color:C.text,
+              padding:"11px 12px",fontSize:15,outline:"none",fontFamily:FONT,width:"100%",
+              colorScheme:"dark",boxSizing:"border-box"}}/>
+    {aide && <div style={{fontSize:11,color:C.text4,marginTop:6,lineHeight:1.45}}>{aide}</div>}
+  </div>
+);
+
+const TaskCard = ({task,setTasks,onEdit,onAssignToday,triable=false,glisse=false,onPoignee,onBouge,onLache}) => {
   const prio = normPrio(task.priority||task.urgency);
   const p = PRIORITY[prio];
-  const due = task.scheduledFor;
+  const faire = task.scheduledFor;          // le jour où je m'y mets
+  const limite = task.due;                  // après, c'est trop tard
   const today = todayStr();
-  const isOverdue = due && due < today && !task.done;
+  // Le retard se juge sur la LIMITE. Une tâche prévue lundi et faisable
+  // jusqu'à vendredi n'est pas en retard mardi : elle est seulement
+  // repoussée, et l'afficher en rouge apprendrait à ignorer le rouge.
+  const enRetard = !task.done && (limite ? limite < today : faire && faire < today);
+  const urgent = !task.done && limite && limite >= today && diffDays(today, limite) <= 1;
   // Priority color system: high=red, medium=orange, low=grey (neutral).
   // Dimmed when task is completed.
   const prioColor = task.done ? C.text4 : p.color;
@@ -3232,8 +3348,22 @@ const TaskCard = ({task,setTasks,onEdit,onAssignToday}) => {
             ? `3px solid ${C.orange}`
             : `3px solid ${C.grey}66`,
       paddingLeft: task.done ? 12 : 10,
-    }}>
+      opacity: glisse ? 0.55 : 1,
+      transform: glisse ? "scale(1.02)" : "none",
+      boxShadow: glisse ? `0 14px 34px -14px rgba(0,0,0,.8)` : undefined,
+      transition: "transform .14s, opacity .14s",
+    }} data-tache={task.id}>
       <div style={{display:"flex",alignItems:"flex-start",gap:10}}>
+        {triable && !task.done && (
+          <button
+            aria-label="Déplacer"
+            onPointerDown={onPoignee} onPointerMove={onBouge}
+            onPointerUp={onLache} onPointerCancel={onLache}
+            style={{
+              background:"none",border:"none",padding:"2px 2px 0 0",margin:0,cursor:"grab",
+              color:C.text4,flexShrink:0,touchAction:"none",lineHeight:1,fontSize:15,
+            }}>⠿</button>
+        )}
         <button onClick={()=>setTasks(ts=>ts.map(t=>t.id===task.id?{...t,done:!t.done}:t))}
           aria-label={task.done?"Marquer comme à faire":"Marquer comme faite"} style={{
           width:24,height:24,borderRadius:"50%",
@@ -3254,7 +3384,15 @@ const TaskCard = ({task,setTasks,onEdit,onAssignToday}) => {
                 borderRadius:5,padding:"1px 5px",flexShrink:0,
               }}>BROUILLON</span>
             )}
-            <div style={{fontWeight:500,fontSize:14,textDecoration:task.done?"line-through":"none",color:task.done?C.text3:C.text,minWidth:0,flex:1,overflow:"hidden",textOverflow:"ellipsis"}}>{task.title}</div>
+            {/* Le titre ouvre la fiche. Toute la ligne serait un piège : on
+                cocherait une tâche en voulant la lire. */}
+            <button onClick={onEdit} style={{
+              background:"none",border:"none",padding:0,margin:0,textAlign:"left",cursor:"pointer",
+              fontFamily:FONT,fontWeight:500,fontSize:14,
+              textDecoration:task.done?"line-through":"none",
+              color:task.done?C.text3:C.text,minWidth:0,flex:1,overflow:"hidden",textOverflow:"ellipsis",
+              whiteSpace:"nowrap",
+            }}>{task.title}</button>
           </div>
           <div style={{display:"flex",flexWrap:"wrap",gap:10,marginTop:5,alignItems:"center",fontSize:11,color:C.text3,fontWeight:500}}>
             {/* Priority badge — always visible for non-done tasks (subtle for low) */}
@@ -3277,18 +3415,35 @@ const TaskCard = ({task,setTasks,onEdit,onAssignToday}) => {
                 {task.project}
               </span>
             )}
-            {due && (
-              <span style={{color:isOverdue?C.red:due===today?C.green:C.text3,fontWeight:600,display:"inline-flex",alignItems:"center",gap:4}}>
-                <Icon name="calendar" size={10}/> {fmtShort(due)}
+            {faire && (
+              <span style={{color:faire===today?C.green:C.text3,fontWeight:600,display:"inline-flex",alignItems:"center",gap:4}}>
+                <Icon name="calendar" size={10}/> {faire===today ? "à faire aujourd'hui" : `à faire ${fmtShort(faire)}`}
               </span>
             )}
-            {task.todayFor === today && due !== today && (
+            {limite && (
+              <span style={{color:enRetard?C.red:urgent?C.orange:C.text3,fontWeight:600,display:"inline-flex",alignItems:"center",gap:4}}>
+                <Icon name="clock" size={10}/> {enRetard ? `dépassé ${fmtShort(limite)}` : `jusqu'au ${fmtShort(limite)}`}
+              </span>
+            )}
+            {!limite && enRetard && (
+              <span style={{color:C.red,fontWeight:600,display:"inline-flex",alignItems:"center",gap:4}}>
+                <Icon name="clock" size={10}/> en retard
+              </span>
+            )}
+            {task.todayFor === today && faire !== today && (
               <span style={{color:C.green,fontWeight:600,display:"inline-flex",alignItems:"center",gap:4}}>
                 <Icon name="sun" size={10}/> Aujourd'hui
               </span>
             )}
           </div>
-          {task.notes && <div style={{fontSize:12,color:C.text3,marginTop:6,lineHeight:1.5}}>{task.notes}</div>}
+          {/* Deux lignes de notes au maximum sur la carte : la liste doit
+              rester une liste. Le texte entier est dans la fiche. */}
+          {task.notes && (
+            <div style={{
+              fontSize:12,color:C.text3,marginTop:6,lineHeight:1.5,
+              display:"-webkit-box",WebkitLineClamp:2,WebkitBoxOrient:"vertical",overflow:"hidden",
+            }}>{task.notes}</div>
+          )}
         </div>
         <div style={{display:"flex",gap:1,flexShrink:0}}>
           {/* Today toggle — ALWAYS visible for non-done tasks. Active state shows
@@ -7077,13 +7232,6 @@ function NotificationsSection({back}) {
         {msg && <div style={{fontSize:12,color:C.text3,marginTop:12,lineHeight:1.55}}>{msg}</div>}
       </Card>
 
-      <Card>
-        <div style={{fontSize:12,color:C.text3,lineHeight:1.6}}>
-          <b style={{color:C.text2}}>Rien à installer, rien à régler dans Raccourcis.</b> Une fois activées,
-          c'est le serveur de Growth qui envoie, même si l'application est fermée. Chaque appareil
-          s'active séparément : activer sur le téléphone ne touche pas à l'ordinateur.
-        </div>
-      </Card>
     </div>
   );
 }

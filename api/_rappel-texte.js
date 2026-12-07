@@ -57,13 +57,32 @@ export const minutesParis = () => {
   return Number(h) * 60 + Number(m);
 };
 
-// Une tâche « tombe » un jour donné si elle y est planifiée (`scheduledFor`)
-// ou si elle a été poussée dans la journée à la main (`todayFor`). Les deux
-// existent côté application et ne veulent pas dire la même chose.
+// Une tâche « tombe » un jour donné si elle y est planifiée (`scheduledFor`,
+// le jour où l'on s'y met) ou si elle a été poussée dans la journée à la main
+// (`todayFor`). `due` est autre chose : la limite. C'est la distinction que
+// Nour a demandée — rentré le 8, avion le 10, des choses à faire le 8 ou le 9
+// avec une limite au 10. Le rappel part le jour où il a prévu de s'y mettre,
+// et dit jusqu'à quand il peut encore glisser.
 const tombeLe = (t, jour) => t.scheduledFor === jour || t.todayFor === jour;
 
-const liste = (taches, max = 6) => {
-  const noms = taches.slice(0, max).map(t => "• " + String(t.title || "").trim()).filter(x => x.length > 2);
+const JOURS_FR = ["dim.", "lun.", "mar.", "mer.", "jeu.", "ven.", "sam."];
+const MOIS_FR = ["janv.", "févr.", "mars", "avr.", "mai", "juin", "juil.", "août", "sept.", "oct.", "nov.", "déc."];
+const court = (iso) => {
+  const d = new Date(iso + "T12:00:00Z");
+  return isNaN(d) ? iso : `${JOURS_FR[d.getUTCDay()]} ${d.getUTCDate()} ${MOIS_FR[d.getUTCMonth()]}`;
+};
+
+const ligne = (t, aujourdhui) => {
+  const titre = String(t.title || "").trim();
+  if (titre.length < 2) return null;
+  if (!t.due) return "• " + titre;
+  if (t.due < aujourdhui) return `• ${titre} — dépassé depuis le ${court(t.due)}`;
+  if (t.due === aujourdhui) return `• ${titre} — dernier jour`;
+  return `• ${titre} — jusqu'au ${court(t.due)}`;
+};
+
+const liste = (taches, aujourdhui, max = 6) => {
+  const noms = taches.slice(0, max).map(t => ligne(t, aujourdhui)).filter(Boolean);
   const reste = taches.length - noms.length;
   return noms.join("\n") + (reste > 0 ? `\n• … et ${reste} autre${reste > 1 ? "s" : ""}` : "");
 };
@@ -88,12 +107,25 @@ export async function texteRappel(quand) {
   // qu'un rappel le jour même ne fait pas.
   if (soir) {
     const dem = ouvertes.filter(t => tombeLe(t, demain));
-    if (dem.length) morceaux.push(`Demain (${dem.length}) :\n${liste(dem)}`);
+    if (dem.length) morceaux.push(`Demain (${dem.length}) :\n${liste(dem, aujourdhui)}`);
+    // Ce qui n'est prévu nulle part mais dont la limite tombe demain : sans
+    // cette ligne, une tâche sans jour choisi passerait l'échéance en silence.
+    const limiteDemain = ouvertes.filter(t => t.due === demain && !tombeLe(t, demain));
+    if (limiteDemain.length)
+      morceaux.push(`Dernier jour demain (${limiteDemain.length}) :\n${liste(limiteDemain, aujourdhui)}`);
   } else {
     const auj = ouvertes.filter(t => tombeLe(t, aujourdhui));
-    if (auj.length) morceaux.push(`Aujourd'hui (${auj.length}) :\n${liste(auj)}`);
-    const retard = ouvertes.filter(t => t.scheduledFor && t.scheduledFor < aujourdhui);
-    if (retard.length) morceaux.push(`En retard (${retard.length}) :\n${liste(retard, 3)}`);
+    if (auj.length) morceaux.push(`Aujourd'hui (${auj.length}) :\n${liste(auj, aujourdhui)}`);
+    const limiteAuj = ouvertes.filter(t => t.due === aujourdhui && !tombeLe(t, aujourdhui));
+    if (limiteAuj.length)
+      morceaux.push(`Dernier jour (${limiteAuj.length}) :\n${liste(limiteAuj, aujourdhui)}`);
+    // Le retard se juge sur la LIMITE quand elle existe : une tâche prévue
+    // lundi et faisable jusqu'à vendredi n'est pas en retard mardi.
+    const retard = ouvertes.filter(t => {
+      if (tombeLe(t, aujourdhui)) return false;
+      return t.due ? t.due < aujourdhui : !!t.scheduledFor && t.scheduledFor < aujourdhui;
+    });
+    if (retard.length) morceaux.push(`En retard (${retard.length}) :\n${liste(retard, aujourdhui, 3)}`);
   }
 
   const vide = soir ? "Rien de prévu demain." : "Rien de prévu aujourd'hui.";
