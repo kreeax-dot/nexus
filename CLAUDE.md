@@ -400,10 +400,31 @@ mardi : l'afficher en rouge apprendrait à ignorer le rouge.
 défaut : c'est la question que Nour se pose en ouvrant la page. Une tâche
 sans `ordre` (donc toute tâche neuve) passe devant.
 
-Le glisser-déposer se fait par une **poignée** (`⠿`), pas par un appui long
+Le glisser-déposer se fait par une **poignée**, pas par un appui long
 sur la carte : sur un téléphone, un appui long qui devient un glissement se
 bat avec le défilement, et on déplace une tâche en voulant faire défiler. La
 poignée porte `touch-action:none` ; partout ailleurs la page défile.
+
+**La poignée fait 42 px de large et toute la hauteur de la carte**, séparée
+du reste par un filet, et elle est dessinée en six points SVG — pas le
+caractère `⠿`, qui rendait minuscule et pâle. La première version faisait
+dix-neuf pixels et **touchait la case à cocher** : le 8 décembre 2026, un
+doigt qui visait la poignée a terminé « Se libérer des 4M, gameplan », qui a
+quitté la liste sans un mot. Nour l'a cherchée une journée en croyant l'avoir
+perdue. Deux parades, et il faut les deux :
+
+- la poignée est grande et à l'écart (douze pixels de marge avant la case) ;
+- **cocher une tâche est rattrapable** : un bandeau « Annuler » s'affiche sept
+  secondes et dit où elle est partie (« Rangée dans Terminées »). Il s'efface
+  par une **animation CSS** (`@keyframes repris` + `onAnimationEnd`), pas par
+  un `setTimeout` : aucun effet React à écrire, rien à nettoyer si l'onglet
+  change avant la fin. Le bandeau ne peut pas être centré par
+  `translateX(-50%)` — l'animation anime `transform` et l'écraserait ; il est
+  centré par `left/right` + `margin:auto`.
+
+Pendant le glissement, le doigt qui approche d'un bord fait défiler la page
+(`defilerAuBord`). Sans ça on ne peut déplacer une tâche que dans ce qui tient
+à l'écran, c'est-à-dire trois lignes sur un iPhone.
 
 Pendant le geste on ne garde **aucune copie** de l'ordre : chaque échange
 écrit `ordre` sur les tâches, donc la liste affichée EST l'ordre courant.

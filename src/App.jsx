@@ -1733,6 +1733,11 @@ const Feuille = () => (
         @keyframes agentSlideUp{from{opacity:0;transform:translateY(24px) scale(.98)}to{opacity:1;transform:translateY(0) scale(1)}}
         @keyframes popIn{from{opacity:0;transform:translateY(-4px) scale(.97)}to{opacity:1;transform:translateY(0) scale(1)}}
         @keyframes sheetUp{from{opacity:0;transform:translateY(28px)}to{opacity:1;transform:translateY(0)}}
+        /* Le bandeau « Annuler » apres une tache cochee. Il s'efface tout
+           seul au bout de sept secondes, par l'animation et non par une
+           minuterie : onAnimationEnd range l'etat, donc aucun effet React a
+           ecrire et rien a nettoyer si la page change d'onglet avant. */
+        @keyframes repris{0%{opacity:0;transform:translateY(14px)}8%,86%{opacity:1;transform:none}100%{opacity:0;transform:translateY(8px)}}
         @keyframes glow{0%,100%{box-shadow:0 0 0 0 rgba(${GOLD_RGB},0)}50%{box-shadow:0 0 24px 2px rgba(${GOLD_RGB},.22)}}
 
         /* L'entrée d'un écran : les blocs arrivent l'un après l'autre, très
@@ -2914,6 +2919,12 @@ function TasksTab({tasks,setTasks,projects,setProjects}) {
   // défiler. La poignée porte `touch-action:none`, donc le doigt qui s'y pose
   // ne fait jamais défiler — et partout ailleurs la page défile normalement.
   const [glisse, setGlisse] = useState(null);     // id en cours de déplacement
+  // Ce qui vient d'être coché, pour pouvoir le reprendre. Nour a cru perdre
+  // une tâche : elle était simplement passée dans « Terminées » parce que son
+  // doigt avait trouvé la case ronde au lieu de la poignée, juste à côté.
+  // Une tâche qui disparaît de la liste sans un mot, c'est une tâche perdue,
+  // même quand la donnée est intacte.
+  const [repris, setRepris] = useState(null);     // {id, titre}
 
   // On n'garde AUCUNE copie de l'ordre pendant le geste. Chaque échange écrit
   // `ordre` sur les tâches, donc la liste affichée EST l'ordre courant : la
@@ -2931,8 +2942,19 @@ function TasksTab({tasks,setTasks,projects,setProjects}) {
     if (navigator.vibrate) navigator.vibrate(8);
   };
 
+  // Faire défiler quand le doigt approche d'un bord. Sans ça on ne peut
+  // déplacer une tâche que dans ce qui tient à l'écran — avec six tâches sur
+  // un iPhone, c'est déjà trop peu.
+  const BORD = 110;
+  const defilerAuBord = (y) => {
+    const h = window.innerHeight;
+    if (y < BORD) window.scrollBy({ top: -Math.ceil((BORD - y) / 6) });
+    else if (y > h - BORD) window.scrollBy({ top: Math.ceil((y - (h - BORD)) / 6) });
+  };
+
   const pendantGlisse = (e, ids) => {
     if (!glisse) return;
+    defilerAuBord(e.clientY);
     const sous = document.elementFromPoint(e.clientX, e.clientY);
     const ligne = sous && sous.closest("[data-tache]");
     const cible = ligne && ligne.getAttribute("data-tache");
@@ -3159,7 +3181,7 @@ function TasksTab({tasks,setTasks,projects,setProjects}) {
             {ts.map(t => <TaskCard key={t.id} task={t} setTasks={setTasks} onAssignToday={()=>assignToToday(t.id)}
               onEdit={()=>{setD({title:t.title,priority:normPrio(t.priority||t.urgency),project:t.project||"",scheduledFor:t.scheduledFor||"",due:t.due||"",notes:t.notes||""});setEditTask(t);setForm("edit");}}
               triable={sortBy==="manuel"} glisse={glisse===t.id}
-              onPoignee={e=>debutGlisse(e, t.id)}
+              onPoignee={e=>debutGlisse(e, t.id)} onFaite={x=>setRepris({id:x.id,titre:x.title})}
               onBouge={e=>pendantGlisse(e, ids)} onLache={finGlisse}/>)}
           </div>
         </div>
@@ -3168,10 +3190,44 @@ function TasksTab({tasks,setTasks,projects,setProjects}) {
           {displayed.map(t => <TaskCard key={t.id} task={t} setTasks={setTasks} onAssignToday={()=>assignToToday(t.id)}
               onEdit={()=>{setD({title:t.title,priority:normPrio(t.priority||t.urgency),project:t.project||"",scheduledFor:t.scheduledFor||"",due:t.due||"",notes:t.notes||""});setEditTask(t);setForm("edit");}}
               triable={sortBy==="manuel"} glisse={glisse===t.id}
-              onPoignee={e=>debutGlisse(e, t.id)}
+              onPoignee={e=>debutGlisse(e, t.id)} onFaite={x=>setRepris({id:x.id,titre:x.title})}
               onBouge={e=>pendantGlisse(e, ids)} onLache={finGlisse}/>)}
         </div>
       ); })()}
+
+      {/* Une tâche cochée quitte la liste sur-le-champ. Si le doigt a visé la
+          poignée et trouvé la case, elle a l'air d'avoir disparu — Nour l'a
+          cherchée une journée. Ce bandeau la rend d'un geste, et dit où elle
+          est partie pour les fois où on le verra trop tard. */}
+      {repris && (
+        <div className="glass" onAnimationEnd={()=>setRepris(null)}
+          style={{
+            position:"fixed",left:16,right:16,margin:"0 auto",
+            bottom:"calc(92px + env(safe-area-inset-bottom,0px))",zIndex:70,
+            maxWidth:420,
+            display:"flex",alignItems:"center",gap:10,
+            padding:"11px 12px",borderRadius:R.lg,
+            border:`1px solid ${C.border}`,boxShadow:"0 10px 30px rgba(0,0,0,.45)",
+            animation:"repris 7s forwards",
+          }}>
+          <Icon name="checkCircle" size={16} color={C.gold}/>
+          <div style={{flex:1,minWidth:0}}>
+            <div style={{fontSize:13,fontWeight:600,color:C.text,whiteSpace:"nowrap",overflow:"hidden",textOverflow:"ellipsis"}}>
+              {repris.titre || "Tâche"}
+            </div>
+            <div style={{fontSize:11,color:C.text4}}>Rangée dans « Terminées »</div>
+          </div>
+          <button onClick={()=>{
+              setTasks(ts=>(ts||[]).map(t=>t.id===repris.id?{...t,done:false}:t));
+              setRepris(null);
+            }}
+            style={{
+              flexShrink:0,background:`rgba(${GOLD_RGB},.14)`,border:`1px solid rgba(${GOLD_RGB},.3)`,
+              color:C.gold,borderRadius:999,padding:"7px 14px",
+              fontSize:12,fontWeight:700,cursor:"pointer",fontFamily:FONT,
+            }}>Annuler</button>
+        </div>
+      )}
 
       {form && (
         <Modal wide title={editTask?"La tâche":"Nouvelle tâche"} onClose={()=>{setForm(null);setEditTask(null);}}>
@@ -3321,7 +3377,7 @@ const ChampDate = ({label, aide, value, onChange}) => (
   </div>
 );
 
-const TaskCard = ({task,setTasks,onEdit,onAssignToday,triable=false,glisse=false,onPoignee,onBouge,onLache}) => {
+const TaskCard = ({task,setTasks,onEdit,onAssignToday,triable=false,glisse=false,onPoignee,onBouge,onLache,onFaite}) => {
   const prio = normPrio(task.priority||task.urgency);
   const p = PRIORITY[prio];
   const faire = task.scheduledFor;          // le jour où je m'y mets
@@ -3354,17 +3410,41 @@ const TaskCard = ({task,setTasks,onEdit,onAssignToday,triable=false,glisse=false
       transition: "transform .14s, opacity .14s",
     }} data-tache={task.id}>
       <div style={{display:"flex",alignItems:"flex-start",gap:10}}>
+        {/* LA POIGNÉE. Elle faisait dix-neuf pixels de côté et touchait la
+            case à cocher : un doigt qui la manquait terminait la tâche, qui
+            quittait la liste. Elle fait maintenant toute la hauteur de la
+            carte, quarante-deux pixels de large, et un filet la sépare du
+            reste. Le pouce ne peut plus se tromper de zone. */}
         {triable && !task.done && (
           <button
-            aria-label="Déplacer"
+            aria-label="Déplacer la tâche"
             onPointerDown={onPoignee} onPointerMove={onBouge}
             onPointerUp={onLache} onPointerCancel={onLache}
             style={{
-              background:"none",border:"none",padding:"2px 2px 0 0",margin:0,cursor:"grab",
-              color:C.text4,flexShrink:0,touchAction:"none",lineHeight:1,fontSize:15,
-            }}>⠿</button>
+              alignSelf:"stretch",minHeight:46,width:42,flexShrink:0,
+              margin:"-12px 2px -12px -10px",
+              display:"flex",alignItems:"center",justifyContent:"center",
+              background: glisse ? `rgba(${GOLD_RGB},.16)` : C.card2,
+              border:"none",borderRight:`1px solid ${C.border}`,
+              borderRadius:`${R.lg}px 0 0 ${R.lg}px`,
+              padding:0,cursor:glisse?"grabbing":"grab",touchAction:"none",
+              color: glisse ? C.gold : C.text3,
+              transition:"background .15s, color .15s",
+            }}>
+            {/* Six points dessinés plutôt que le caractère ⠿ : il rendait
+                minuscule et pâle selon la police, et une poignée qu'on ne
+                voit pas est une poignée qu'on ne vise pas. */}
+            <svg width="11" height="18" viewBox="0 0 11 18" aria-hidden="true">
+              {[0,1,2].map(r => [0,1].map(c => (
+                <circle key={`${r}-${c}`} cx={2.2 + c*6.6} cy={2.6 + r*6.4} r="1.7" fill="currentColor"/>
+              )))}
+            </svg>
+          </button>
         )}
-        <button onClick={()=>setTasks(ts=>ts.map(t=>t.id===task.id?{...t,done:!t.done}:t))}
+        <button onClick={()=>{
+            if (!task.done && onFaite) onFaite(task);
+            setTasks(ts=>ts.map(t=>t.id===task.id?{...t,done:!t.done}:t));
+          }}
           aria-label={task.done?"Marquer comme à faire":"Marquer comme faite"} style={{
           width:24,height:24,borderRadius:"50%",
           border:`1.8px solid ${task.done?C.gold:C.border2}`,
