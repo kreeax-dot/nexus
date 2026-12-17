@@ -494,11 +494,28 @@ const isoEnH = (iso) => {
 };
 
 // Durée de la nuit terminée le matin de `dk`, en heures.
+// Une nuit de la montre n'est retenue que si elle tient debout. Le raccourci
+// envoie des durées SANS DATES : quand Apple Santé coupe une nuit en deux, le
+// serveur n'en voit que la fin et enregistre 1 h 48. Dix jours de décembre
+// 2026 sont dans ce cas, et personne ne pouvait le voir — le chiffre
+// s'affichait comme les autres.
+// Le filtre est posé ICI, à la LECTURE, et pas en corrigeant la base : rien
+// n'est détruit, les nuits restent entières dans `health` avec leur brut, et
+// le jour où on saura les relire elles reviendront toutes seules.
+// Une nuit horodatée (`sleepStart` + `sleepEnd`) échappe au filtre : là, on
+// sait de quelle nuit on parle.
+const NUIT_MIN = 180, NUIT_MAX = 840;   // 3 h et 14 h
+const nuitFiable = (h) => {
+  if (!h || h.sleepMin == null || !isFinite(h.sleepMin)) return false;
+  if (h.douteux) return false;
+  if (h.sleepStart && h.sleepEnd) return true;
+  return h.sleepMin >= NUIT_MIN && h.sleepMin <= NUIT_MAX;
+};
 const sommeilH = (dk, health, body) => {
-  const m = health?.[dk]?.sleepMin;
-  if (m != null && isFinite(m)) return m / 60;
-  const h = Number(body?.[dk]?.sleep);
-  return isFinite(h) && h > 0 ? h : null;
+  const h = health?.[dk];
+  if (nuitFiable(h)) return h.sleepMin / 60;
+  const m = Number(body?.[dk]?.sleep);
+  return isFinite(m) && m > 0 ? m : null;
 };
 // Heure de réveil ce matin-là, en heures décimales.
 const leverH = (dk, health, body) =>
@@ -1541,6 +1558,67 @@ const Feuille = () => (
         .rec-nav b{display:block;font-size:14px;font-weight:700;color:${C.text};letter-spacing:-.2px}
         .rec-nav span{display:block;font-size:11.5px;color:${C.text4};margin-top:2px}
 
+        /* Titres de section de la page Analyse. Ils remplacent les cartes
+           empilees sans hierarchie : on doit pouvoir sauter une section d'un
+           coup d'oeil au lieu de tout lire. */
+        .sec-h2{font-size:19px;font-weight:800;letter-spacing:-.3px;margin:0}
+        .sec-sous{font-size:12px;color:${C.text4};margin-top:3px}
+
+        .nuit-rang{display:grid;grid-template-columns:repeat(7,1fr);gap:6px}
+        .nuit-b{height:46px;border-radius:12px;border:1px solid ${C.border};
+          background:${C.card2};color:${C.text2};font-size:14px;font-weight:700;
+          font-family:inherit;cursor:pointer;transition:all .14s}
+        .nuit-b.on{background:${C.gold};border-color:${C.gold};color:${ON_GOLD}}
+        .nuit-pied{display:flex;align-items:center;justify-content:space-between;
+          margin-top:10px;gap:10px}
+        .nuit-demi{border-radius:999px;border:1px solid ${C.border};
+          background:transparent;color:${C.text3};font-size:12px;font-weight:600;
+          padding:7px 13px;font-family:inherit;cursor:pointer;transition:all .14s}
+        .nuit-demi.on{border-color:rgba(${GOLD_RGB},.5);color:${C.gold};
+          background:rgba(${GOLD_RGB},.1)}
+        .nuit-demi:disabled{opacity:.4;cursor:default}
+        .nuit-pied span{font-size:12px;color:${C.text4}}
+
+        .soir-ligne{display:grid;grid-template-columns:76px 1fr 38px 40px;
+          align-items:center;gap:8px;padding:7px 0;border-bottom:1px solid ${C.border}}
+        .soir-ligne:last-of-type{border-bottom:none}
+        .soir-nom{font-size:12.5px;color:${C.text2}}
+        .soir-trace{min-width:0;opacity:.85}
+        .soir-val{font-size:14px;font-weight:700;text-align:right}
+        .soir-delta{font-size:11.5px;text-align:right;font-weight:600}
+        .soir-pied{font-size:11px;color:${C.text4};line-height:1.5;margin-top:10px}
+        .soir-titre{font-size:11px;font-weight:700;letter-spacing:.6px;
+          color:${C.text3};text-transform:uppercase;margin-bottom:8px}
+        .soir-item{display:flex;align-items:center;gap:8px;width:100%;
+          background:none;border:none;border-bottom:1px solid ${C.border};
+          padding:9px 0;cursor:pointer;text-align:left;font-family:inherit;color:inherit}
+        .soir-item:last-of-type{border-bottom:none}
+        .soir-date{font-size:11px;color:${C.text4};flex:0 0 52px}
+        .soir-extrait{flex:1;min-width:0;font-size:12.5px;color:${C.text2};
+          white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+        .soir-pastille{font-size:11.5px;color:${C.text3};background:${C.card2};
+          border:1px solid ${C.border};border-radius:999px;padding:4px 9px}
+        .soir-pastille b{color:${C.text};margin-left:3px}
+        .soir-ia{border-left:2px solid rgba(${GOLD_RGB},.35);padding-left:12px}
+        .soir-ia-t{font-size:11px;font-weight:700;letter-spacing:.6px;
+          color:${C.text3};text-transform:uppercase;margin-bottom:7px}
+        .soir-ia p{font-size:13px;color:${C.text2};line-height:1.6;margin:0 0 8px}
+        .soir-reponse{font-size:12.5px;color:${C.text3};margin-top:4px}
+        .soir-reponse b{color:${C.text2}}
+
+        .tache-chiffres{display:grid;grid-template-columns:repeat(3,1fr);
+          gap:8px;text-align:center}
+        .tache-n{font-size:26px;font-weight:800;letter-spacing:-1px;line-height:1.1}
+        .tache-l{font-size:11px;color:${C.text4};margin-top:2px}
+        .tache-vieille{display:flex;gap:9px;align-items:flex-start;margin-top:14px;
+          padding-top:12px;border-top:1px solid ${C.border};
+          font-size:12.5px;color:${C.text2};line-height:1.55}
+
+        /* Le detail du mois, replie. Il repond a « montre-moi tout », pas a
+           « comment je vais » : il n'a rien a faire en haut de page. */
+        .detail-btn{display:flex;align-items:center;justify-content:space-between;
+          width:100%;background:none;border:none;padding:0;cursor:pointer;
+          font-family:inherit;color:${C.text2};font-size:14px;font-weight:600}
         .rec-cols{display:grid;grid-template-columns:1fr;gap:16px}
         @media (min-width:700px){ .rec-cols{grid-template-columns:1fr 1fr;gap:22px} }
         .rec-col-titre{font-size:11px;font-weight:700;letter-spacing:.6px;
@@ -1813,12 +1891,14 @@ const BIO_CLE   = "growth_bio";
 const BIO_NON   = "growth_bio_refuse";
 const VU_CLE    = "growth_vu";
 const PIN_DEFAUT = "0302";
-// Deux heures : on ne redemande pas le code à quelqu'un qui vient de le
-// taper. Growth s'ouvre dix fois par jour — cocher une habitude, ajouter une
-// tâche — et un code à chaque fois est exactement ce qui fait qu'on arrête
-// d'ouvrir une application. Le verrou protège contre un téléphone qui
-// change de mains, pas contre son propriétaire.
-const REPIT_MS = 2 * 60 * 60 * 1000;
+// UNE SEMAINE, par appareil. C'était deux heures ; Nour l'a redemandé le
+// 17 décembre 2026 parce que c'était encore trop souvent. Growth s'ouvre dix
+// fois par jour — cocher une habitude, ajouter une tâche — et un code à
+// chaque fois est exactement ce qui fait qu'on arrête d'ouvrir une
+// application. Le verrou protège contre un téléphone qui change de mains,
+// pas contre son propriétaire ; et le répit est stocké en local, donc il est
+// bien par appareil : un autre téléphone redemande le code.
+const REPIT_MS = 7 * 24 * 60 * 60 * 1000;
 const dansLeRepit = () => {
   const t = Number(ls.get(VU_CLE) || 0);
   // Une date future (horloge reculée, ou valeur trafiquée) ne doit pas
@@ -2601,13 +2681,14 @@ function TodayTab({habits,completions,toggle,activeDayKey,setActiveDayKey,score,
                   tant qu'aucune mesure n'est arrivée pour ce jour-là. */}
               {(() => {
                 const m = (health || {})[viewDay];
-                if (!m || (m.sleepMin == null && m.steps == null)) return null;
-                const mh = m.sleepMin != null ? Math.floor(m.sleepMin/60) : null;
-                const mm = m.sleepMin != null ? m.sleepMin % 60 : null;
+                const nuitOk = nuitFiable(m);
+                if (!m || (!nuitOk && m.steps == null)) return null;
+                const mh = nuitOk ? Math.floor(m.sleepMin/60) : null;
+                const mm = nuitOk ? m.sleepMin % 60 : null;
                 return (
                   <div className="hero-watch" style={{color:encre2}}>
                     <Icon name="activity" size={12}/>
-                    {m.sleepMin != null && <span>{mh} h {String(mm).padStart(2,"0")} dormi</span>}
+                    {nuitOk && <span>{mh} h {String(mm).padStart(2,"0")} dormi</span>}
                     {m.steps != null && <span>{Math.round(m.steps).toLocaleString("fr-FR")} pas</span>}
                     {m.restingHr != null && <span>{Math.round(m.restingHr)} bpm</span>}
                   </div>
@@ -3443,7 +3524,11 @@ const TaskCard = ({task,setTasks,onEdit,onAssignToday,triable=false,glisse=false
         )}
         <button onClick={()=>{
             if (!task.done && onFaite) onFaite(task);
-            setTasks(ts=>ts.map(t=>t.id===task.id?{...t,done:!t.done}:t));
+            // On note QUAND : sans ça, « terminées cette semaine » n'est pas
+            // calculable, et la revue ne peut rien dire des tâches.
+            setTasks(ts=>ts.map(t=>t.id===task.id
+              ? {...t, done:!t.done, doneAt: t.done ? undefined : todayStr()}
+              : t));
           }}
           aria-label={task.done?"Marquer comme à faire":"Marquer comme faite"} style={{
           width:24,height:24,borderRadius:"50%",
@@ -4094,32 +4179,38 @@ const DeltaRecap = ({ l }) => {
   return <span className={`rec-delta ${cls}`}>{signe} {ecart}</span>;
 };
 
-function RecapSection({ habits, completions, journal, workSess, sportLog, finance, health, body, streaks, score, activeDayKey }) {
-  const [echelle, setEchelle] = useState("semaine");   // semaine | mois
-  const [recul, setRecul] = useState(0);               // 0 = période en cours
-  const [toutVoir, setToutVoir] = useState(false);
+// La période affichée, calculée à UN SEUL endroit. Le récap, les soirs, les
+// tâches et les conseils doivent tous parler de la MÊME semaine : deux
+// calculs séparés, ce sont deux semaines différentes sur une même page, et
+// plus personne ne sait laquelle il est en train de lire.
+// L'ancre est le JOUR ACTIF, pas la date du calendrier — comme partout
+// ailleurs. C'est sur le jour actif que les habitudes sont cochées ; si Nour
+// a pris du retard, « cette semaine » au calendrier serait vide.
+function periodeDe(echelle, recul, ancre) {
+  const decale = (dk, n) => echelle === "semaine"
+    ? addDays(dk, n * 7)
+    : (() => { const d = parseDate(dk); d.setDate(1); d.setMonth(d.getMonth() + n); return d.toISOString().split("T")[0]; })();
+  const bornes = (dk) => (echelle === "semaine" ? semaineDe : moisDe)(dk);
 
-  // L'ancre est le JOUR ACTIF, pas la date du calendrier — comme partout
-  // ailleurs. C'est sur le jour actif que les habitudes sont cochées ; si
-  // Nour a pris du retard, « cette semaine » au calendrier serait vide.
+  const refA = decale(ancre, -recul);
+  const jours = bornes(refA);
+  const joursAvant = bornes(decale(refA, -1));
+
+  // La période en cours n'est pas finie : on ne compte que les jours écoulés.
+  // Sinon la semaine commence chaque lundi par un effondrement.
+  const fin = jours.filter(d => d <= ancre);
+  const enCours = fin.length > 0 && fin.length < jours.length;
+  const ecoules = fin.length ? fin : jours;
+  return { jours, ecoules, joursAvant, enCours };
+}
+
+function RecapSection({ habits, completions, journal, workSess, sportLog, finance, health, body, streaks, score, activeDayKey,
+                        echelle, setEchelle, recul, setRecul, conseils }) {
+  const [toutVoir, setToutVoir] = useState(false);
   const ancre = activeDayKey || todayStr();
 
   const R = useMemo(() => {
-    const decale = (dk, n) => echelle === "semaine"
-      ? addDays(dk, n * 7)
-      : (() => { const d = parseDate(dk); d.setDate(1); d.setMonth(d.getMonth() + n); return d.toISOString().split("T")[0]; })();
-    const bornes = (dk) => (echelle === "semaine" ? semaineDe : moisDe)(dk);
-
-    const refA = decale(ancre, -recul);
-    const jours = bornes(refA);
-    const joursAvant = bornes(decale(refA, -1));
-
-    // La période en cours n'est pas finie : on ne compte que les jours
-    // écoulés. Sinon la semaine commence chaque lundi par un effondrement.
-    const fin = jours.filter(d => d <= ancre);
-    const enCours = fin.length > 0 && fin.length < jours.length;
-    const ecoules = fin.length ? fin : jours;
-
+    const { jours, ecoules, joursAvant, enCours } = periodeDe(echelle, recul, ancre);
     const arg = { habits, completions, journal, workSess, sportLog, finance, health, body, streaks, score };
     const a = mesuresPeriode({ ...arg, jours: ecoules });
     const b = mesuresPeriode({ ...arg, jours: joursAvant });
@@ -4144,9 +4235,10 @@ function RecapSection({ habits, completions, journal, workSess, sportLog, financ
 
   return (
     <div>
-      <div className="section-titre">Récap</div>
+      <h2 className="sec-h2">{echelle === "semaine" ? "Ta semaine" : "Ton mois"}</h2>
+      <div className="sec-sous">Tout est recalculé à l'ouverture : il n'y a rien à lancer.</div>
 
-      <Card>
+      <Card style={{marginTop:12}}>
         {/* Deux échelles, et deux seulement. La semaine pour corriger le tir,
             le mois pour voir une tendance : entre les deux il n'y a rien à
             apprendre, et au-delà c'est le moteur de liens qui prend le
@@ -4178,6 +4270,11 @@ function RecapSection({ habits, completions, journal, workSess, sportLog, financ
             aria-label="Période suivante"><Icon name="chevR" size={15}/></button>
         </div>
       </Card>
+
+      {/* LES CONSEILS, tout de suite après la période. C'est la réponse à
+          « comment je vais » ; les mesures qui suivent sont la preuve. Leur
+          ordre suit la hiérarchie de Nour, pas l'amplitude des écarts. */}
+      <ConseilsSection conseils={conseils || []}/>
 
       {/* CE QUI A BOUGÉ, avant le tableau. Un tableau de vingt lignes ne se
           lit pas : ce qu'on veut savoir en l'ouvrant, c'est où regarder. */}
@@ -4580,8 +4677,460 @@ function LiensSection({ habits, completions, journal, workSess, finance, health,
   );
 }
 
+// ═══════════════════════════════════════════════════════════════════════════
+// CE QU'IL FAUT REGARDER — des conseils calculés, pas écrits par une IA
+// ═══════════════════════════════════════════════════════════════════════════
+// Nour demandait « les conseils ». Il y a deux façons de les faire : demander
+// à l'IA, ou les déduire. On déduit, et c'est un choix :
+//   — c'est instantané et gratuit, donc ça s'affiche à chaque ouverture ;
+//   — c'est déterministe, donc le même état donne toujours la même phrase, et
+//     une phrase fausse se corrige dans le code au lieu de se reposer ;
+//   — ça ne peut pas inventer un chiffre, ce qu'une IA fait très bien.
+// Et surtout : l'ordre des conseils suit la hiérarchie que Nour a dictée
+// (PROFIL_NOUR), pas l'ordre des écarts. Une prière manquée passe devant un
+// score de sport en hausse, toujours.
+const PILIERS = [
+  { id:"prieres", titre:"Les prières",
+    motifs:[/pri[eè]re/i, /fajr/i, /verset/i, /dhikr/i, /sourate/i, /odho/i, /wudu/i, /salat/i] },
+  { id:"nod", titre:"L'abstinence",
+    motifs:[/^\s*no\s*d\s*$/i, /^\s*no\s*m\s*$/i] },
+  { id:"action", titre:"Passer à l'action",
+    motifs:[/work/i, /action/i] },
+];
+
+const JOURS_SEM = ["dimanche","lundi","mardi","mercredi","jeudi","vendredi","samedi"];
+
+// Pour un pilier : combien de fois c'était dû, combien de fois c'est fait, et
+// quel jour de la semaine lâche le plus. Le jour le plus faible n'est nommé
+// que s'il a été dû au moins deux fois — sinon « tu lâches le mardi » décrit
+// un seul mardi, ce qui n'est pas un motif, c'est un accident.
+function bilanPilier(pilier, habits, completions, jours) {
+  const miens = (habits||[]).filter(h => pilier.motifs.some(m => m.test(h.label||"")));
+  if (!miens.length) return null;
+  let du = 0, fait = 0;
+  const parJour = {};               // 0..6 -> {du, fait}
+  const ratesParHabitude = new Map();
+  for (const h of miens) {
+    let hdu = 0, hfait = 0;
+    for (const d of jours) {
+      if (!countsOn(h, d, completions)) continue;
+      const ok = !!((completions?.[d] || {})[h.id]);
+      du++; hdu++; if (ok) { fait++; hfait++; }
+      const dow = parseDate(d).getDay();
+      const c = parJour[dow] || (parJour[dow] = { du:0, fait:0 });
+      c.du++; if (ok) c.fait++;
+    }
+    if (hdu) ratesParHabitude.set(h, { du:hdu, fait:hfait, taux:hfait/hdu });
+  }
+  if (!du) return null;
+  let faible = null;
+  for (const [dow, c] of Object.entries(parJour)) {
+    if (c.du < 2) continue;
+    const t = c.fait / c.du;
+    if (!faible || t < faible.taux) faible = { dow:Number(dow), taux:t, ...c };
+  }
+  // Le jour faible n'est un motif que s'il décroche vraiment.
+  if (faible && (faible.taux >= 0.7 || faible.taux >= fait/du - 0.15)) faible = null;
+  const pire = [...ratesParHabitude.entries()].sort((a,b)=>a[1].taux-b[1].taux)[0];
+  return { pilier, du, fait, taux: fait/du, faible, habitudes: ratesParHabitude,
+           pire: pire && pire[1].taux < 1 ? { h: pire[0], ...pire[1] } : null };
+}
+
+// Les conseils. Au plus trois : au-delà, on ne choisit plus, on survole.
+function conseilsDu({ habits, completions, jours, streaks, tasks, ancre }) {
+  const out = [];
+  const pct = x => Math.round(x * 100);
+  const bil = {};
+  for (const p of PILIERS) bil[p.id] = bilanPilier(p, habits, completions, jours);
+
+  // ── 1. LES PRIÈRES. Toujours en premier quand il en manque. L'échelle de
+  // Nour, sans sauter de marche : n'en rater aucune → toutes à l'heure →
+  // seulement ensuite la qualité. Ne jamais lui parler de posture ici.
+  const pr = bil.prieres;
+  const hPrieres = (habits || []).find(h => /^\s*5\s*pri[eè]res?/i.test(h.label || ""));
+  const cinq = pr && hPrieres ? pr.habitudes.get(hPrieres) : null;
+  if (cinq) {
+    const manques = cinq.du - cinq.fait;
+    // Le reste du bloc spirituel (réveil Fajr, verset, dhikr…) : nommé en
+    // second, et seulement s'il lâche plus que les prières elles-mêmes.
+    const autour = pr.pire && pr.pire.h !== hPrieres && pr.pire.taux < cinq.taux ? pr.pire : null;
+    if (manques > 0) {
+      let txt = `Tenues ${cinq.fait} jour${cinq.fait > 1 ? "s" : ""} sur ${cinq.du}.`;
+      if (pr.faible) txt += ` C'est le ${JOURS_SEM[pr.faible.dow]} que ça tombe le plus souvent.`;
+      if (autour) txt += ` Autour, c'est ${autour.h.label} qui lâche le plus (${pct(autour.taux)} %).`;
+      txt += " La marche du moment reste la première : n'en rater aucune. L'heure et la qualité viennent après, pas avant.";
+      out.push({ id:"prieres", ton: cinq.taux < 0.7 ? "urgent" : "attention", icon:"moon",
+                 titre: manques === 1 ? "Un jour sans les cinq prières" : `${manques} jours sans les cinq prières`,
+                 texte: txt });
+    } else if (cinq.du >= 3) {
+      out.push({ id:"prieres", ton:"bien", icon:"moon", titre:`Les cinq prières, ${cinq.du} jours sur ${cinq.du}`,
+                 texte: autour
+                   ? `Rien de manqué. Autour, ${autour.h.label} suit à ${pct(autour.taux)} %.`
+                   : "Rien de manqué. La marche suivante est l'heure, pas la quantité : c'est maintenant qu'elle devient la bonne question." });
+    }
+  } else if (pr && pr.taux < 1) {
+    const manques = pr.du - pr.fait;
+    out.push({ id:"prieres", ton:"attention", icon:"moon", titre:`${manques} rendez-vous spirituels manqués`,
+               texte:`${pr.fait} sur ${pr.du} tenus cette période.${pr.pire ? ` Celui qui lâche le plus : ${pr.pire.h.label} (${pct(pr.pire.taux)} %).` : ""}` });
+  }
+
+  // ── 2. L'ABSTINENCE. Jamais un jugement, jamais un encouragement appuyé :
+  // un fait et un repère. C'est ce que Nour a demandé pour cette carte.
+  const serie = serieAbstinence(streaks, ancre);
+  if (serie && serie.actuelle != null) {
+    const chutesIci = ((streaks?.abstinence?.chutes) || []).filter(d => jours.includes(d));
+    if (chutesIci.length) {
+      out.push({ id:"nod", ton:"attention", icon:"flame", titre:"La série est repartie de zéro",
+                 texte:`${chutesIci.length === 1 ? "Une rupture" : chutesIci.length + " ruptures"} cette période. Tu es à ${serie.actuelle} j${serie.record ? `, le record est ${serie.record} j` : ""}. Le record ne s'efface pas : il reste à battre.` });
+      const lien = ruptureEtPrieres(habits, completions, streaks, ancre);
+      if (lien) out.push({ id:"nod_prieres", ton:"attention", icon:"alert",
+        titre:"Les jours de rupture, les prières tombent aussi",
+        texte:`Sur ${lien.fenetre} jours : ${pct(lien.avec)} % de tes prières les jours où la série casse, contre ${pct(lien.sans)} % les autres. C'est ce que tu disais toi-même ; voilà le chiffre.` });
+    } else if (serie.actuelle >= 3) {
+      out.push({ id:"nod", ton:"bien", icon:"flame", titre:`${serie.actuelle} jours sans rupture`,
+                 texte: serie.record && serie.actuelle >= serie.record
+                   ? "C'est ton record, en ce moment même."
+                   : `Record à battre : ${serie.record || "—"} j.` });
+    }
+  }
+
+  // ── 3. PASSER À L'ACTION. Son défaut nommé par lui : il prépare au lieu de
+  // lancer. Le signe mesurable, c'est l'écart entre ce qu'il ajoute et ce
+  // qu'il termine — une liste qui grossit est une liste qu'on ne fait pas.
+  const T = tasks || [];
+  const dans = (d) => d && jours.includes(d);
+  const creees = T.filter(t => dans((t.createdAt || "").slice(0, 10))).length;
+  // `doneAt` n'existe que depuis le 17 décembre 2026 : avant, rien ne notait
+  // QUAND une tâche avait été cochée. On ne compte donc que celles qui en
+  // portent une — mieux vaut ne rien dire que compter faux.
+  const finies = T.filter(t => t.done && dans((t.doneAt || "").slice(0, 10))).length;
+  const aucuneDateDeFin = !T.some(t => t.done && t.doneAt);
+  const enRetard = T.filter(t => !t.done && (t.due || t.scheduledFor) && (t.due || t.scheduledFor) < ancre).length;
+  const ac = bil.action;
+  if (ac && ac.taux < 0.5 && ac.du >= 3) {
+    out.push({ id:"action", ton:"attention", icon:"briefcase", titre:"Le travail concret a sauté",
+               texte:`${ac.fait} sur ${ac.du} jours. ${enRetard ? `Et ${enRetard} tâche${enRetard>1?"s":""} ${enRetard>1?"ont":"a"} dépassé la date.` : ""} Une heure posée vaut mieux qu'un plan de plus.` });
+  } else if (creees >= 3 && finies * 2 < creees && !aucuneDateDeFin) {
+    out.push({ id:"action", ton:"attention", icon:"listCheck", titre:"La liste grossit plus vite qu'elle ne descend",
+               texte:`${creees} tâches ajoutées, ${finies} terminée${finies>1?"s":""} cette période. Choisis-en une et finis-la aujourd'hui, même petite.` });
+  } else if (finies >= 3 && !aucuneDateDeFin) {
+    out.push({ id:"action", ton:"bien", icon:"listCheck", titre:`${finies} tâches terminées`,
+               texte: enRetard ? `Il en reste ${enRetard} qui ont dépassé la date.` : "Rien n'a dépassé sa date." });
+  } else if (enRetard >= 3) {
+    out.push({ id:"action", ton:"attention", icon:"listCheck", titre:`${enRetard} tâches ont dépassé leur date`,
+               texte:"Soit tu les refais tomber à une date tenable, soit tu les sors de la liste. Une date dépassée qu'on relit tous les jours finit par ne plus rien vouloir dire." });
+  }
+
+  // ── 4. LE SOMMEIL, seulement s'il est mesuré et qu'il y a quelque chose à
+  // en dire. Sans mesure on se tait : une phrase sur un sommeil qu'on ne
+  // connaît pas est une phrase inventée.
+  return out.slice(0, 3);
+}
+
+// Les jours de rupture tiennent-ils moins les prières ? Fenêtre large (90
+// jours) et cinq jours exigés de chaque côté : en dessous, l'écart existe
+// toujours et ne veut rien dire. On ne l'affiche qu'au-delà de quinze points
+// d'écart — en deçà, ce n'est pas un motif, c'est du bruit.
+function ruptureEtPrieres(habits, completions, streaks, ancre) {
+  const h = (habits || []).find(x => /^\s*5\s*pri[eè]res?/i.test(x.label || ""));
+  if (!h) return null;
+  const chutes = new Set((streaks?.abstinence?.chutes) || []);
+  if (!chutes.size) return null;
+  const a = { n:0, ok:0 }, b = { n:0, ok:0 };
+  for (let i = 0; i < 90; i++) {
+    const d = addDays(ancre, -i);
+    if (!countsOn(h, d, completions)) continue;
+    const c = (completions?.[d] || {})[h.id] ? 1 : 0;
+    const cible = chutes.has(d) ? a : b;
+    cible.n++; cible.ok += c;
+  }
+  if (a.n < 5 || b.n < 5) return null;
+  const avec = a.ok / a.n, sans = b.ok / b.n;
+  if (sans - avec < 0.15) return null;
+  return { avec, sans, fenetre: a.n + b.n };
+}
+
+const TONS = {
+  urgent:    { bord:C.red,  fond:"255,69,58" },
+  attention: { bord:C.red,  fond:"255,69,58" },
+  bien:      { bord:C.gold, fond:GOLD_RGB },
+};
+
+// Un bloc qu'on ouvre. La page Analyse faisait onze écrans de haut : tout y
+// était vrai, et c'est bien le problème — on ne lit pas onze écrans, donc on
+// ne lisait rien. Ce qui répond à « montre-moi tout » vit désormais ici,
+// fermé par défaut.
+const Replie = ({ titre, sous, children, ouvertParDefaut = false }) => {
+  const [ouvert, setOuvert] = useState(ouvertParDefaut);
+  return (
+    <div style={{marginTop:26}}>
+      <Card>
+        <button className="detail-btn" onClick={()=>setOuvert(o=>!o)}>
+          <span>
+            {titre}
+            {sous && <span style={{display:"block",fontSize:11,color:C.text4,fontWeight:400,marginTop:2}}>{sous}</span>}
+          </span>
+          <Icon name={ouvert ? "chevD" : "chevR"} size={14} color={C.text3}/>
+        </button>
+      </Card>
+      {ouvert && <div style={{display:"flex",flexDirection:"column",gap:14,marginTop:14}}>{children}</div>}
+    </div>
+  );
+};
+
+const ConseilsSection = ({ conseils }) => {
+  if (!conseils.length) return null;
+  return (
+    <div style={{display:"flex",flexDirection:"column",gap:8,marginTop:12}}>
+      {conseils.map(c => {
+        const t = TONS[c.ton] || TONS.attention;
+        return (
+          <Card key={c.id} style={{
+            padding:"13px 14px",
+            borderLeft:`3px solid ${t.bord}`,
+            background:`linear-gradient(100deg, rgba(${t.fond},.07), transparent 62%)`,
+          }}>
+            <div style={{display:"flex",gap:10,alignItems:"flex-start"}}>
+              <Icon name={c.icon} size={15} color={t.bord} style={{marginTop:2,flexShrink:0}}/>
+              <div style={{minWidth:0}}>
+                <div style={{fontSize:14,fontWeight:700,color:C.text,marginBottom:3}}>{c.titre}</div>
+                <div style={{fontSize:12.5,color:C.text2,lineHeight:1.55}}>{c.texte}</div>
+              </div>
+            </div>
+          </Card>
+        );
+      })}
+    </div>
+  );
+};
+
+// ═══════════════════════════════════════════════════════════════════════════
+// TES SOIRS — où partent les debriefs
+// ═══════════════════════════════════════════════════════════════════════════
+// Nour, mot pour mot : « tous les soirs je donne des analyses de la journée,
+// je ne sais pas où elles partent, et où elles se calculent ». Elles partaient
+// dans `journal`, et plus personne ne les relisait. Un rituel qu'on fait tous
+// les soirs sans jamais en revoir la trace finit par s'arrêter — ce n'est pas
+// de la paresse, c'est qu'il ne rend rien.
+// Cette section est la contrepartie du rituel : les cinq notes sur la durée,
+// et ses propres textes, relisibles.
+
+// Une ligne, sans dégradé : deux dégradés SVG de même couleur sur une page
+// partagent leur identifiant et le second ne se peint pas (c'est arrivé au
+// logo). Ici il y en a cinq ; pas de dégradé, pas de problème.
+const MiniLigne = ({ vals, couleur = C.gold, h = 22 }) => {
+  const pts = (vals || []).filter(v => v != null);
+  if (pts.length < 2) return <div style={{height:h}}/>;
+  const W = 100, max = 10, min = 0;
+  const d = pts.map((v, i) =>
+    `${(i / (pts.length - 1)) * W},${h - ((v - min) / (max - min)) * (h - 4) - 2}`).join(" ");
+  return (
+    <svg viewBox={`0 0 ${W} ${h}`} preserveAspectRatio="none"
+         style={{width:"100%",height:h,display:"block",overflow:"visible"}}>
+      <polyline points={d} fill="none" stroke={couleur} strokeWidth="1.6"
+                strokeLinecap="round" strokeLinejoin="round" vectorEffect="non-scaling-stroke"/>
+    </svg>
+  );
+};
+
+function SoirsSection({ journal, jours, joursAvant }) {
+  const [ouvert, setOuvert] = useState(null);   // la date du soir qu'on relit
+  const [tout, setTout] = useState(false);
+
+  const J = journal || {};
+  const notes = jours.filter(d => J[d]?.checkin);
+  const ecrits = jours.filter(d => (J[d]?.text || "").trim()).reverse();
+
+  const moy5 = (ds, id) => {
+    const v = ds.map(d => J[d]?.checkin?.[id]).filter(x => x != null).map(Number);
+    return v.length ? v.reduce((a, b) => a + b, 0) / v.length : null;
+  };
+
+  if (!notes.length) {
+    return (
+      <div style={{marginTop:26}}>
+        <h2 className="sec-h2">Tes soirs</h2>
+        <Card style={{marginTop:12,padding:18}}>
+          <div style={{fontSize:13,color:C.text2,lineHeight:1.6}}>
+            Rien de noté sur cette période. Les cinq notes du soir prennent vingt
+            secondes, et ce sont elles qui permettent à tout le reste de cette
+            page de dire quelque chose : sans elles, il n'y a que des cases cochées.
+          </div>
+        </Card>
+      </div>
+    );
+  }
+
+  const lignes = CHECKIN.map(c => {
+    const a = moy5(notes, c.id), b = moy5(joursAvant, c.id);
+    const serie = jours.map(d => { const x = J[d]?.checkin?.[c.id]; return x == null ? null : Number(x); })
+                       .filter(x => x != null);
+    const delta = (a != null && b != null) ? a - b : null;
+    // `pos:false` (la tension) : descendre est un progrès. Sans ça, « tension
+    // 4,2 → 3,1 » s'afficherait en rouge alors que c'est exactement le but.
+    const bon = (delta == null || Math.abs(delta) < 0.05) ? null : (c.pos ? delta > 0 : delta < 0);
+    return { c, a, b, serie, delta, bon };
+  });
+
+  const e = ouvert ? (J[ouvert] || {}) : null;
+
+  return (
+    <div style={{marginTop:26}}>
+      <h2 className="sec-h2">Tes soirs</h2>
+      <div className="sec-sous">
+        {notes.length} soir{notes.length > 1 ? "s" : ""} noté{notes.length > 1 ? "s" : ""} sur {jours.length} jour{jours.length > 1 ? "s" : ""}
+        {ecrits.length ? ` · ${ecrits.length} debrief${ecrits.length > 1 ? "s" : ""} écrit${ecrits.length > 1 ? "s" : ""}` : ""}
+      </div>
+
+      <Card style={{marginTop:12}}>
+        {lignes.map(({ c, a, serie, delta, bon }) => (
+          <div key={c.id} className="soir-ligne">
+            <span className="soir-nom">{c.l}</span>
+            <div className="soir-trace"><MiniLigne vals={serie} couleur={C.text4}/></div>
+            <b className="soir-val">{a == null ? "—" : a.toFixed(1).replace(".", ",")}</b>
+            <span className="soir-delta" style={{color: bon == null ? C.text4 : bon ? C.gold : C.red}}>
+              {bon == null ? "—"
+                : `${delta > 0 ? "+" : "−"}${Math.abs(delta).toFixed(1).replace(".", ",")}`}
+            </span>
+          </div>
+        ))}
+        <div className="soir-pied">Moyenne sur la période, comparée à la précédente. Pour la tension, descendre est un progrès.</div>
+      </Card>
+
+      {ecrits.length > 0 && (
+        <Card style={{marginTop:10}}>
+          <div className="soir-titre">Ce que tu as écrit</div>
+          {(tout ? ecrits : ecrits.slice(0, 4)).map(d => {
+            const v = J[d] || {};
+            return (
+              <button key={d} className="soir-item" onClick={()=>setOuvert(d)}>
+                <span className="soir-date">{fmtShort(d)}</span>
+                <span className="soir-extrait">{(v.text || "").trim().slice(0, 110)}</span>
+                {v.ai && <Icon name="sparkles" size={11} color={C.gold} style={{flexShrink:0}}/>}
+                <Icon name="chevR" size={12} color={C.text4} style={{flexShrink:0}}/>
+              </button>
+            );
+          })}
+          {ecrits.length > 4 && (
+            <button className="lien-plus" onClick={()=>setTout(t=>!t)}>
+              <Icon name={tout ? "chevD" : "chevR"} size={12}/>
+              {tout ? "Masquer" : `Voir les ${ecrits.length} debriefs`}
+            </button>
+          )}
+        </Card>
+      )}
+
+      {ouvert && e && (
+        <Modal wide title={`Soir du ${fmtShort(ouvert)}`} onClose={()=>setOuvert(null)}>
+          <div style={{display:"flex",flexWrap:"wrap",gap:6,marginBottom:14}}>
+            {CHECKIN.map(c => {
+              const v = e.checkin?.[c.id];
+              if (v == null) return null;
+              return (
+                <span key={c.id} className="soir-pastille">
+                  {c.l} <b>{v}</b>
+                </span>
+              );
+            })}
+          </div>
+          {e.text && (
+            <div style={{fontSize:13.5,color:C.text,lineHeight:1.65,whiteSpace:"pre-wrap",marginBottom:16}}>
+              {e.text}
+            </div>
+          )}
+          {e.ai && (
+            <div className="soir-ia">
+              <div className="soir-ia-t">Ce que l'analyse avait relevé</div>
+              {e.ai.constat && <p>{e.ai.constat}</p>}
+              {e.ai.hypothese && <p style={{color:C.gold}}>{e.ai.hypothese}</p>}
+              {e.feedback && (
+                <div className="soir-reponse">
+                  Ta réponse : <b>{e.feedback === "oui" ? "Je pense que oui"
+                    : e.feedback === "non" ? "Je pense que non" : "Peut-être"}</b>
+                  {e.feedbackNote ? ` — ${e.feedbackNote}` : ""}
+                </div>
+              )}
+            </div>
+          )}
+        </Modal>
+      )}
+    </div>
+  );
+}
+
+// ═══════════════════════════════════════════════════════════════════════════
+// TES TÂCHES — ce que la période a produit
+// ═══════════════════════════════════════════════════════════════════════════
+// Volontairement court. Trois chiffres et la plus vieille tâche qui traîne :
+// c'est la seule chose qu'une liste de tâches puisse reprocher à quelqu'un.
+function TachesSection({ tasks, jours, ancre }) {
+  const T = tasks || [];
+  if (!T.length) return null;
+  const dans = d => d && jours.includes(d);
+  const creees = T.filter(t => dans((t.createdAt || "").slice(0, 10)));
+  const finies = T.filter(t => t.done && dans((t.doneAt || "").slice(0, 10)));
+  const jamaisDeDateDeFin = !T.some(t => t.done && t.doneAt);
+  const ouvertes = T.filter(t => !t.done);
+  const retard = ouvertes.filter(t => { const l = t.due || t.scheduledFor; return l && l < ancre; });
+  const vieille = ouvertes
+    .filter(t => t.createdAt)
+    .sort((a, b) => (a.createdAt < b.createdAt ? -1 : 1))[0];
+  const age = vieille ? diffDays(vieille.createdAt, ancre) : 0;
+
+  const cases = [
+    { v: creees.length, l: "ajoutées" },
+    { v: jamaisDeDateDeFin ? null : finies.length, l: "terminées" },
+    { v: retard.length, l: "en retard", rouge: retard.length > 0 },
+  ];
+
+  return (
+    <div style={{marginTop:26}}>
+      <h2 className="sec-h2">Tes tâches</h2>
+      <div className="sec-sous">{ouvertes.length} ouverte{ouvertes.length > 1 ? "s" : ""} en tout</div>
+      <Card style={{marginTop:12}}>
+        <div className="tache-chiffres">
+          {cases.map(c => (
+            <div key={c.l}>
+              <div className="tache-n" style={{color: c.rouge ? C.red : C.text}}>
+                {c.v == null ? "—" : c.v}
+              </div>
+              <div className="tache-l">{c.l}</div>
+            </div>
+          ))}
+        </div>
+        {jamaisDeDateDeFin && (
+          <div className="soir-pied">
+            Les tâches cochées avant aujourd'hui ne portaient pas de date de fin :
+            le compteur « terminées » démarre maintenant.
+          </div>
+        )}
+        {vieille && age >= 21 && (
+          <div className="tache-vieille">
+            <Icon name="clock" size={13} color={C.orange} style={{flexShrink:0}}/>
+            <span>
+              <b>{vieille.title}</b> attend depuis {age} jours. Si elle n'a pas bougé
+              en {age} jours, elle ne bougera pas la semaine prochaine non plus :
+              fais-la, découpe-la, ou enlève-la.
+            </span>
+          </div>
+        )}
+      </Card>
+    </div>
+  );
+}
+
 function AnalyseTab({habits, completions, body, workSess, score, habitRateRange, habitLifetimeRate, profile, setProfile,
-                     journal, finance, health, streaks, sportLog, activeDayKey}) {
+                     journal, finance, health, streaks, sportLog, activeDayKey, tasks}) {
+  // La période de la revue vit ICI et non dans le récap : les soirs, les
+  // tâches et les conseils doivent afficher la même semaine que lui.
+  const [echelle, setEchelle] = useState("semaine");
+  const [recul, setRecul] = useState(0);
+  const ancreRevue = activeDayKey || todayStr();
+  const P = useMemo(()=> periodeDe(echelle, recul, ancreRevue), [echelle, recul, ancreRevue]);
+  const conseils = useMemo(()=> conseilsDu({
+    habits, completions, jours: P.ecoules, streaks, tasks, ancre: ancreRevue,
+  }), [habits, completions, P, streaks, tasks, ancreRevue]);
+
   const [monthOffset, setMonthOffset] = useState(0); // 0 = current month
   const [compare, setCompare] = useState(false);
   const [filter, setFilter] = useState("all");
@@ -4712,10 +5261,31 @@ function AnalyseTab({habits, completions, body, workSess, score, habitRateRange,
 
   return (
     <div style={{display:"flex",flexDirection:"column",gap:14,animation:"fadeIn .3s"}}>
-      {/* Le haut d'Analyse est le héros de l'accueil, appliqué au mois :
-          même aurore, même centrage, même chiffre géant. Avant, la page
-          s'ouvrait sur un titre, une rangée de quatre boutons et une carte —
-          trois objets pour dire une seule chose. */}
+      {/* L'ORDRE DE LA PAGE, et c'est tout le sujet de cette refonte :
+          1. la revue de la période, avec les conseils — « comment je vais » ;
+          2. les soirs, pour que le rituel du soir rende quelque chose ;
+          3. les tâches ;
+          4. les liens, « qu'est-ce qui marche chez moi » ;
+          5. le détail du mois, replié, pour « montre-moi tout ».
+          Avant, la page s'ouvrait sur le héros du mois et le récap arrivait
+          au deuxième écran : Nour a cru qu'il n'avait pas de revue. */}
+      <RecapSection habits={habits} completions={completions} journal={journal}
+                    workSess={workSess} sportLog={sportLog} finance={finance}
+                    health={health} body={body} streaks={streaks} score={score}
+                    activeDayKey={activeDayKey}
+                    echelle={echelle} setEchelle={setEchelle}
+                    recul={recul} setRecul={setRecul} conseils={conseils}/>
+
+      <SoirsSection journal={journal} jours={P.ecoules} joursAvant={P.joursAvant}/>
+
+      <TachesSection tasks={tasks} jours={P.ecoules} ancre={ancreRevue}/>
+
+      {/* LE DÉTAIL DU MOIS, replié. Tout ce qui suit est juste et utile — et
+          faisait huit écrans que personne n'ouvrait jamais, parce qu'ils
+          arrivaient AVANT la réponse à « comment je vais ». Replié, le bloc
+          reste à un geste, et la page s'ouvre sur ce qu'on vient y chercher. */}
+      <Replie titre="Le détail du mois"
+              sous="Le calendrier, chaque habitude, la comparaison d'un mois à l'autre">
       <PageHero
         titre={monthName}
         valeur={<>{stats.avg}<span className="hero-pct">%</span></>}
@@ -4769,13 +5339,6 @@ function AnalyseTab({habits, completions, body, workSess, score, habitRateRange,
           </button>
         </div>
       </PageHero>
-
-      {/* Le récap d'abord : « comment ça va en ce moment ». Puis les liens,
-          « qu'est-ce qui marche ». Puis le reste, qui dit ce qui s'est passé. */}
-      <RecapSection habits={habits} completions={completions} journal={journal}
-                    workSess={workSess} sportLog={sportLog} finance={finance}
-                    health={health} body={body} streaks={streaks} score={score}
-                    activeDayKey={activeDayKey}/>
 
       <LiensSection habits={habits} completions={completions} journal={journal}
                     workSess={workSess} finance={finance} health={health} body={body}
@@ -5035,6 +5598,7 @@ function AnalyseTab({habits, completions, body, workSess, score, habitRateRange,
           ))}
         </Card>
       )}
+      </Replie>
     </div>
   );
 }
@@ -5743,6 +6307,37 @@ const CHECKIN = [
 
 // Rangée 0–10. Un tap, pas un glissement : sur téléphone le glissement rate
 // une fois sur trois et transforme un geste de 2 s en corvée.
+// Combien d'heures, en deux taps. Pas de clavier, pas de roulette : sur un
+// téléphone, le soir, chaque geste en plus est une nuit qui ne sera pas notée.
+const ChoixNuit = ({ valeur, onChange }) => {
+  const entier = valeur == null ? null : Math.floor(valeur);
+  const demi = valeur != null && Math.abs(valeur - Math.floor(valeur) - 0.5) < 0.01;
+  return (
+    <div>
+      <div className="nuit-rang">
+        {[4,5,6,7,8,9,10].map(h => {
+          const on = entier === h;
+          return (
+            <button key={h} onClick={()=>onChange(on && !demi ? null : h + (demi ? 0.5 : 0))}
+              className={`nuit-b ${on ? "on" : ""}`}>
+              {h}{h === 10 ? "+" : ""}
+            </button>
+          );
+        })}
+      </div>
+      <div className="nuit-pied">
+        <button className={`nuit-demi ${demi ? "on" : ""}`}
+          disabled={entier == null}
+          onClick={()=>onChange(entier == null ? null : entier + (demi ? 0 : 0.5))}>
+          + 30 min
+        </button>
+        <span>{valeur == null ? "rien de noté"
+          : `${Math.floor(valeur)} h${demi ? " 30" : ""}`}</span>
+      </div>
+    </div>
+  );
+};
+
 const Scale = ({value, onChange, pos}) => {
   const col = pos ? C.green : C.orange;
   return (
@@ -5867,12 +6462,13 @@ function EveningTab({journal, setJournal, body, setBody, activeDayKey, setActive
       const s = score(k);
       const b = (body || {})[k] || {};
       const hm = (health || {})[k] || {};
-      if (!e?.checkin && !s.total && b.sleep == null && hm.sleepMin == null) continue;
+      const nuitOk = nuitFiable(hm);
+      if (!e?.checkin && !s.total && b.sleep == null && !nuitOk) continue;
       history.push([
         fmtShort(k),
         s.total ? `score ${s.pct}%` : null,
         b.sleep != null ? `sommeil noté ${b.sleep}h` : null,
-        hm.sleepMin != null ? `sommeil mesuré ${(hm.sleepMin/60).toFixed(1)}h` : null,
+        nuitOk ? `sommeil mesuré ${(hm.sleepMin/60).toFixed(1)}h` : null,
         hm.steps != null ? `${Math.round(hm.steps)} pas` : null,
         e?.checkin ? CHECKIN.filter(c => e.checkin[c.id] != null)
           .map(c => `${c.l.toLowerCase()} ${e.checkin[c.id]}/10`).join(", ") : null,
@@ -5994,6 +6590,17 @@ function EveningTab({journal, setJournal, body, setBody, activeDayKey, setActive
     });
   };
 
+  // Le sommeil est écrit dans `body[jour].sleep`, là où les 48 nuits saisies
+  // à la main entre avril et septembre vivent déjà, et que `sommeilH` sait
+  // relire. Pas de nouveau champ : une deuxième façon de noter la même chose
+  // est une façon de ne plus savoir laquelle fait foi.
+  const nuit = Number((body || {})[day]?.sleep) || null;
+  const poserNuit = (h) => setBody(prev => {
+    const d = {...((prev || {})[day] || {})};
+    if (h == null) delete d.sleep; else d.sleep = h;
+    return {...(prev || {}), [day]: d};
+  });
+
   const canAnalyse = (answered > 0 || text.trim().length > 20) && !busy;
 
   return (
@@ -6056,6 +6663,26 @@ function EveningTab({journal, setJournal, body, setBody, activeDayKey, setActive
             </div>
           ))}
         </div>
+      </Card>
+
+      {/* ── 1 bis. LA NUIT ───────────────────────────────────────────────────
+          La carte Sommeil a quitté l'accueil le 6 décembre, et depuis il n'y
+          avait plus AUCUN moyen de noter une nuit à la main. La montre devait
+          prendre le relais ; elle envoie des durées sans dates, donc des nuits
+          qu'on ne peut pas croire. Entre les deux, le sommeil a disparu des
+          analyses — alors que c'est la mesure que Nour cite en premier quand
+          il demande ce qui influence ses journées.
+          Deux taps, ici, pendant qu'il est déjà sur la page. Ce qu'il note
+          l'emporte sur ce que la montre croit : c'est lui qui était là. */}
+      <Card>
+        <div style={{display:"flex",alignItems:"center",gap:8,marginBottom:4}}>
+          <Icon name="bed" size={15} color={C.gold}/>
+          <div style={{fontSize:11,fontWeight:800,letterSpacing:1.2,color:C.gold}}>TA NUIT</div>
+        </div>
+        <div style={{fontSize:11,color:C.text4,marginBottom:12}}>
+          Celle de cette nuit, à la demi-heure près. C'est assez précis : au-delà, c'est du bruit.
+        </div>
+        <ChoixNuit valeur={nuit} onChange={poserNuit}/>
       </Card>
 
       {/* ── 2. Debrief ───────────────────────────────────────────────────── */}

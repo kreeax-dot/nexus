@@ -328,6 +328,104 @@ function parseSleepListes(stagesRaw, dureesRaw, debRaw, finRaw) {
   };
 }
 
+// ─── HEALTH AUTO EXPORT ─────────────────────────────────────────────────────
+// Le vrai problème du raccourci n'est pas qu'il soit mal réglé : c'est qu'il
+// envoie des DURÉES SANS DATES. Aucun réglage ne corrige ça, et chaque
+// correction demande à Nour une demi-heure dans Raccourcis — exactement ce
+// qu'il ne veut plus faire.
+//
+// Health Auto Export est une application iPhone faite pour ça : elle lit
+// Apple Santé et poste du JSON horodaté à une adresse, toute seule, tous les
+// jours. Une fois réglée, on n'y retouche jamais.
+//
+// Ce lecteur est VOLONTAIREMENT TOLÉRANT : le format exact de l'application
+// n'est pas documenté publiquement, donc on reconnaît plusieurs écritures
+// possibles de chaque champ, et tout ce qu'on n'a pas compris est conservé
+// dans `raw`. Un seul envoi réel suffira alors à finir le travail, sans
+// qu'aucune nuit ait été perdue entre-temps.
+const HAE_CHAMPS = {
+  step_count:              "steps",
+  steps:                   "steps",
+  resting_heart_rate:      "restingHr",
+  heart_rate_variability:  "hrv",
+  active_energy:           "activeKcal",
+  apple_exercise_time:     "exerciseMin",
+  respiratory_rate:        "respRate",
+  blood_oxygen_saturation: "spo2",
+  vo2_max:                 "vo2max",
+  weight_body_mass:        "poids",
+};
+
+// Les heures de Health Auto Export arrivent en heures décimales (7.4) ; un
+// autre export pourrait envoyer des minutes. Au-delà de 24, c'est forcément
+// des minutes : personne ne dort vingt-cinq heures.
+const enMinutes = (v) => {
+  const n = Number(v);
+  if (!isFinite(n) || n <= 0) return null;
+  return Math.round(n > 24 ? n : n * 60);
+};
+
+const premierDe = (o, cles) => {
+  for (const c of cles) {
+    if (o && o[c] != null && o[c] !== "") return o[c];
+  }
+  return null;
+};
+
+function lireHealthAutoExport(body) {
+  const metrics = body?.data?.metrics || body?.metrics;
+  if (!Array.isArray(metrics) || !metrics.length) return null;
+
+  const out = { raw: JSON.stringify(body).slice(0, 20000) };
+  let vu = false;
+
+  for (const m of metrics) {
+    const nom = String(m?.name || "").toLowerCase();
+    const pts = Array.isArray(m?.data) ? m.data : [];
+    if (!pts.length) continue;
+    // Le point le plus récent : l'application peut en envoyer plusieurs jours
+    // d'un coup après une coupure, et c'est la nuit d'hier qui nous intéresse.
+    const dernier = pts[pts.length - 1];
+
+    if (nom === "sleep_analysis" || nom === "sleep") {
+      const stades = ["core", "deep", "rem"]
+        .map(k => Number(dernier?.[k]))
+        .filter(x => isFinite(x) && x > 0);
+      const total = premierDe(dernier, ["totalSleep", "asleep", "sleep", "value", "qty"])
+                 ?? (stades.length ? stades.reduce((a, b) => a + b, 0) : null);
+      const mins = total == null ? null : enMinutes(total);
+      if (mins != null) { out.sleepMin = mins; vu = true; }
+      const lit = premierDe(dernier, ["inBed", "inbed"]);
+      if (lit != null) out.inBedMin = enMinutes(lit);
+      const eveil = premierDe(dernier, ["awake", "eveille"]);
+      if (eveil != null) out.awakeMin = enMinutes(eveil);
+      const deb = premierDe(dernier, ["sleepStart", "startDate", "inBedStart", "date"]);
+      const fin = premierDe(dernier, ["sleepEnd", "endDate", "inBedEnd"]);
+      if (deb) out.sleepStart = String(deb);
+      if (fin) out.sleepEnd = String(fin);
+      continue;
+    }
+
+    const champ = HAE_CHAMPS[nom];
+    if (!champ) continue;
+    const q = premierDe(dernier, ["qty", "value", "Avg", "avg", "sum"]);
+    const n = Number(q);
+    if (isFinite(n)) {
+      out[champ] = champ === "steps" ? Math.round(n)
+                 : champ === "exerciseMin" ? Math.round(n)
+                 : Math.round(n * 10) / 10;
+      vu = true;
+    }
+    // La date du point sert de date du jour si on n'en a pas d'autre.
+    if (!out.date) {
+      const d = String(premierDe(dernier, ["date", "startDate"]) || "");
+      const iso = d.match(/^(\d{4})-(\d{2})-(\d{2})/);
+      if (iso) out.date = iso[0];
+    }
+  }
+  return vu ? out : null;
+}
+
 // Une durée envoyée telle quelle : un nombre de minutes, « 7h12 », « 7:12 »…
 function parseDuration(v) {
   if (v == null) return null;
@@ -399,6 +497,10 @@ export default async function handler(req, res) {
   if (typeof body === "string") {
     try { body = JSON.parse(body); } catch { body = { sleepRaw: body }; }
   }
+  // Health Auto Export envoie sa propre enveloppe. On la traduit AVANT tout
+  // le reste, pour que la suite ne connaisse qu'un seul format.
+  const hae = lireHealthAutoExport(body);
+  if (hae) body = { ...hae, src: "health-auto-export" };
   if (!body || typeof body !== "object") {
     return dire(400, "Corps de requête illisible.");
   }
@@ -410,11 +512,34 @@ export default async function handler(req, res) {
   // sinon les deux listes parallèles stades + durées.
   const sleep = parseSleep(body.sleepRaw)
              || parseSleepListes(body.sleepRaw, body.sleepDur, body.sleepDeb, body.sleepFin);
-  const sleepMin = parseDuration(body.sleepMin) ?? (sleep ? sleep.minutes : null);
+  let sleepMin = parseDuration(body.sleepMin) ?? (sleep ? sleep.minutes : null);
+
+  // ── CE QUI A FAIT MENTIR LE SOMMEIL PENDANT DIX JOURS ────────────────────
+  // Le raccourci envoie des DURÉES sans dates : « 4:00 », « 7:15:00 »… Rien
+  // ne dit à quelle nuit chaque échantillon appartient, ni même s'il y en a
+  // plusieurs dans le lot. Quand Apple Santé coupe une nuit en deux par un
+  // marqueur « au lit », la dernière session n'est que la fin de la nuit —
+  // d'où un 11 décembre à 1 h 48 et un 14 à 3 h 06, enregistrés sans un mot.
+  //
+  // On ne devine pas : une nuit qu'on ne sait pas lire est marquée DOUTEUSE
+  // et l'application la laisse de côté. Un trou se voit et se comble ; un
+  // chiffre faux se mélange aux vrais et fausse tout ce qui les croise, sans
+  // que rien ne le signale jamais.
+  const horodate = !!(sleep?.start && sleep?.end);
+  let douteux = false, pourquoiDouteux = null;
+  if (sleepMin != null && !horodate) {
+    if (sleepMin < 180)      { douteux = true; pourquoiDouteux = "moins de trois heures, probablement un bout de nuit"; }
+    else if (sleepMin > 840) { douteux = true; pourquoiDouteux = "plus de quatorze heures, probablement plusieurs nuits additionnées"; }
+    else if (sleep && sleep.sessions > 1 && sleep.samples < 6) {
+      douteux = true; pourquoiDouteux = "la nuit a été coupée et il reste trop peu d'échantillons";
+    }
+  }
 
   const entry = {
     at: new Date().toISOString(),
-    src: "apple-sante",
+    src: body.src || "apple-sante",
+    douteux,
+    pourquoiDouteux,
     sleepMin: sleepMin ?? null,
     sleepStart: sleep?.start ?? (body.sleepStart || null),
     sleepEnd: sleep?.end ?? (body.sleepEnd || null),
