@@ -597,12 +597,16 @@ mémoire), transposé au noir et or — sa charte passe avant la référence :
   sur la série. Elle remplace la barre vers le record, qui était trompeuse
   au début : à 1 jour avec un record de 1, elle était PLEINE. Un chemin avec
   une prochaine étape dit la vérité et donne quelque chose à viser.
-- **Le verre** (`Verre`). Dans la vidéo il se remplit d'eau parce qu'elle a
-  une habitude « boire de l'eau » ; Nour n'en a pas. Sa mesure qui monte au
-  fil de la journée, ce sont les PAS — c'est donc elle qui remplit le verre.
-  Même objet, même plaisir : un niveau qui monte. Le niveau est animé en une
-  seconde à l'ouverture, pour qu'on le VOIE monter au lieu de le trouver
-  déjà plein.
+- **Le verre a vécu une journée.** Il se remplissait des pas, par analogie
+  avec l'eau de la vidéo. Nour l'a fait retirer le soir même : « enlève les
+  pas avec le verre, rends la nuit en plus petit car c'est toujours pas
+  fiable, rends le discret. » Il a raison — un bel objet qui affiche un
+  chiffre faux est pire qu'une ligne grise, parce qu'il le rend crédible.
+  À la place, **`.veille`** : une ligne sobre, centrée, en gris, qui mène à
+  Moi → Santé. Elle disparaît entièrement quand rien n'est arrivé ; une case
+  vide inviterait à aller réparer une plomberie dont il ne veut plus
+  entendre parler. Ne pas remettre un chiffre de montre en gros caractères
+  tant que la source n'est pas horodatée.
 - **Les habitudes dans la case repliée** (`.cat-apercu`), cochables sur
   place. Les cinq cases de domaine étaient la partie la plus pauvre de la
   page ; elles montrent maintenant leur liste, comme chaque carte de la
@@ -611,6 +615,62 @@ mémoire), transposé au noir et or — sa charte passe avant la référence :
 
 La ligne de la montre sous le héros a été retirée : les cartes « Pas » et
 « Nuit », juste en dessous, disent la même chose en mieux.
+
+## Les médailles : des paliers par thème, et on n'en perd jamais une
+
+Demandé le 17 décembre : « on ne peut pas perdre une médaille mais on peut en
+chercher d'autres lorsqu'on en a eu une — si j'ai réussi l'abstinence 3 jours,
+je vais chercher 7 jours, ensuite 10, ensuite 15 », et « on voit par colonne
+chacun des domaines avec toutes les médailles que je peux explorer ».
+
+Dix thèmes, une colonne chacun, avec son échelle de paliers : les prières, le
+Fajr, le Coran, l'abstinence, No D, le sport, la constance, les soirs, le
+jardin, les tâches. Les cinq premiers sont ceux qu'il a nommés. Rien n'est
+stocké — tout est recalculé à l'affichage, comme le jardin.
+
+Trois règles, et il ne faut en défaire aucune :
+
+1. **Une médaille gagnée l'est pour toujours.** Toutes les mesures sont donc
+   des RECORDS ou des TOTAUX, jamais un état courant. La première version
+   calculait la meilleure série « sur les soixante derniers jours » : une
+   série de dix jours en septembre sortait de la fenêtre en novembre et la
+   médaille disparaissait. `meilleureSerieHabitude` balaie maintenant TOUT
+   l'historique, et les jours où l'habitude n'était pas due ne cassent pas la
+   série — mettre une routine en pause ne détruit rien, c'est déjà vrai pour
+   le score et pour le jardin.
+2. **Un thème, une échelle.** `PALIERS_SERIE` (3 · 7 · 14 · 30 · 60 · 100 ·
+   180 · 365) pour des jours d'affilée, `PALIERS_TOTAL` (10 · 25 · 50 · 100 ·
+   250 · 500) pour un cumul. On ne mélange pas les deux dans une colonne :
+   l'une se perd quand on rate un jour, l'autre non. Les paliers sont
+   resserrés au début — il faut qu'une médaille tombe dans la première
+   semaine, sinon rien ne démarre.
+3. **La prochaine d'abord.** Chaque colonne met en avant le palier visé, avec
+   sa jauge, et « Au plus près » nomme le plus proche tous thèmes confondus.
+   Un jeton déjà gagné ne motive personne.
+
+**L'abstinence a deux colonnes, et c'est voulu.** « L'abstinence » compte la
+plus longue SÉRIE (`streaks`, la profondeur) ; « No D » compte le TOTAL de
+jours tenus (l'habitude cochée, le volume). Une rupture coupe la première et
+ne touche pas la seconde : c'est ce qui fait qu'un mauvais mois n'efface rien.
+
+`CIBLES_MED` fait la correspondance entre les thèmes et les habitudes réelles,
+par leur nom — même principe que `PILIERS`. Un thème dont l'habitude n'existe
+pas ne s'affiche pas du tout.
+
+## Sur ordinateur, la colonne s'élargit
+
+Capture à l'appui, le 17 décembre : « le jaune est que sur une partie, c'est
+pas beau, élargis tout proprement sur web pc. » `.growth-main` était bloqué à
+920 px quelle que soit la largeur de l'écran. Sur un écran de 2 000 px avec la
+barre latérale, le bandeau doré du héros flottait au milieu d'un grand vide
+noir : il avait l'air d'une bande posée là par erreur, pas d'un en-tête.
+
+1 200 px → colonne de 1 200 px ; 1 560 px → 1 440 px. **Le héros saigne
+jusqu'aux bords de la colonne** par des marges négatives égales au padding :
+les trois réglages (`.growth-main`, `.hero`, `.ciel`) doivent donc rester
+accordés à chaque palier, sinon l'or déborde ou laisse une bande noire. Les
+grilles s'élargissent en même temps (`.cat-grid`, `.med-grille`, `.bento`) :
+sans ça les cartes s'étirent jusqu'à devenir des bandeaux vides.
 
 ## Santé : montrer la matière brute (Moi → Santé)
 

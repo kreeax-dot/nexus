@@ -1402,6 +1402,54 @@ const Feuille = () => (
         /* L'apercu dans la case repliee : les habitudes du domaine,
            cochables sur place. C'est ce qui remplit la case au lieu d'un
            ratio et d'une barre, et ca evite un aller-retour pour cocher. */
+        /* ── LES MEDAILLES : une colonne par theme ──────────────────── */
+        .med-grille{display:grid;grid-template-columns:repeat(2,1fr);gap:8px;
+          margin-top:12px}
+        @media (min-width:560px){ .med-grille{grid-template-columns:repeat(3,1fr)} }
+        @media (min-width:900px){ .med-grille{grid-template-columns:repeat(5,1fr)} }
+        .med-col{display:flex;flex-direction:column;gap:8px;text-align:left;
+          background:${C.card2};border:1px solid ${C.border};border-radius:${R.sm}px;
+          padding:11px 10px;cursor:pointer;font-family:inherit;
+          transition:border-color .18s, transform .18s var(--spring)}
+        .med-col:active{transform:scale(.97)}
+        .mc-ent{display:flex;align-items:center;gap:6px;min-width:0}
+        .mc-nom{font-size:10.5px;font-weight:800;letter-spacing:.7px;
+          text-transform:uppercase;color:${C.text3};
+          overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+        .mc-val{font-size:10.5px;color:${C.text4};line-height:1.3}
+        .mc-val b{font-size:17px;font-weight:800;color:${C.text};
+          letter-spacing:-.5px;margin-right:3px}
+        .mc-paliers{display:flex;flex-wrap:wrap;gap:4px}
+        /* Un jeton par palier. Gagne = plein ; vise = cercle d'or avec sa
+           jauge ; a venir = sobre. On ne voit jamais un palier barre : une
+           medaille ne se perd pas, elle n'est pas encore atteinte. */
+        .mc-p{position:relative;min-width:26px;height:20px;border-radius:999px;
+          display:inline-flex;align-items:center;justify-content:center;
+          border:1px solid ${C.border2};background:transparent;overflow:hidden}
+        .mc-p i{font-style:normal;font-size:9.5px;font-weight:700;
+          color:${C.text4};position:relative;z-index:2;padding:0 5px}
+        .mc-p.on{background:${C.gold};border-color:${C.gold}}
+        .mc-p.on i{color:${ON_GOLD}}
+        .mc-p.vise{border-color:rgba(${GOLD_RGB},.55)}
+        .mc-p.vise i{color:${C.gold}}
+        .mc-p em{position:absolute;inset:0;display:block}
+        .mc-p em u{display:block;height:100%;text-decoration:none;
+          background:rgba(${GOLD_RGB},.2);
+          transition:width .7s cubic-bezier(.2,.8,.2,1)}
+
+        .mf-l{display:flex;align-items:center;gap:10px;padding:9px 11px;
+          border-radius:${R.sm}px;background:${C.card2};
+          border:1px solid ${C.border}}
+        .mf-l.on{border-color:rgba(${GOLD_RGB},.32);
+          background:rgba(${GOLD_RGB},.07)}
+        .mf-j{width:18px;height:18px;border-radius:50%;flex-shrink:0;
+          border:1.5px solid ${C.border2};display:flex;align-items:center;
+          justify-content:center;color:${ON_GOLD}}
+        .mf-l.on .mf-j{background:${C.gold};border-color:${C.gold}}
+        .mf-t{font-size:12.5px;font-weight:600;color:${C.text2}}
+        .mf-e{margin-left:auto;font-size:11px;color:${C.text4}}
+        .mf-l.on .mf-e{color:${C.gold}}
+
         .sante-l{display:grid;grid-template-columns:62px 1fr 1fr auto;gap:8px;
           align-items:center;padding:8px 0;border-bottom:1px solid ${C.border};
           font-size:12.5px}
@@ -1662,11 +1710,13 @@ const Feuille = () => (
 
         /* Le verre : le niveau monte en une seconde a l'ouverture, pour
            qu'on le VOIE se remplir au lieu de le trouver deja plein. */
-        .verre-eau{transition:y 1s cubic-bezier(.3,.9,.3,1)}
-        .bt-verre{display:flex;align-items:center;gap:12px}
-        .bt-verre b{font-size:22px;font-weight:800;letter-spacing:-.6px;
-          display:block;line-height:1.1}
-        .bt-verre span{font-size:11px;color:${C.text4}}
+        /* La ligne de veille : sobre, grise, sans chiffre mis en avant. */
+        .veille{display:flex;align-items:center;justify-content:center;gap:14px;
+          background:none;border:none;padding:2px 0 4px;cursor:pointer;
+          font-family:inherit;color:${C.text4};font-size:11.5px}
+        .veille span{position:relative}
+        .veille span + span::before{content:"";position:absolute;left:-7px;
+          top:50%;width:2px;height:2px;border-radius:50%;background:${C.text4}}
 
         .bt-gros{font-size:30px;font-weight:800;letter-spacing:-1.2px;line-height:1}
         .bt-sous{font-size:11px;color:${C.text4};margin-top:3px;line-height:1.45}
@@ -1957,6 +2007,40 @@ const Feuille = () => (
           .growth-side{display:flex}
           .growth-bottom{display:none}
           .growth-main{padding:var(--top) 32px 40px}
+        }
+        /* ── SUR ORDINATEUR, LA COLONNE S'ELARGIT ────────────────────────
+           Nour, le 17 decembre, capture a l'appui : « le jaune est que sur
+           une partie, c'est pas beau, elargis tout proprement sur web pc ».
+           La colonne etait bloquee a 920 px quelle que soit la largeur de
+           l'ecran : sur un 2000 px avec la barre laterale, le bandeau dore
+           du heros flottait au milieu d'un grand vide noir, et il avait
+           l'air d'une bande posee la par erreur plutot que d'un en-tete.
+           Le heros saigne jusqu'aux bords de la colonne (marges negatives
+           egales au padding) : elargir la colonne elargit donc l'or avec
+           elle, et les trois reglages doivent rester accordes. */
+        @media (min-width:1200px){
+          .growth-main{max-width:1200px;padding:var(--top) 40px 48px}
+          .hero{margin:calc(-1 * var(--top)) -40px 0;
+                padding:calc(var(--top) + 12px) 40px 30px}
+          .ciel{margin:calc(-1 * var(--top)) -40px 18px}
+        }
+        @media (min-width:1560px){
+          .growth-main{max-width:1440px;padding:var(--top) 56px 56px}
+          .hero{margin:calc(-1 * var(--top)) -56px 0;
+                padding:calc(var(--top) + 14px) 56px 34px}
+          .ciel{margin:calc(-1 * var(--top)) -56px 20px}
+        }
+        /* Une colonne plus large veut plus de colonnes, sinon les cartes
+           s'etirent jusqu'a devenir des bandeaux vides. */
+        @media (min-width:1200px){
+          .cat-grid{grid-template-columns:repeat(4,1fr)}
+          .med-grille{grid-template-columns:repeat(5,1fr)}
+        }
+        @media (min-width:1560px){
+          .cat-grid{grid-template-columns:repeat(5,1fr)}
+          .bento{grid-template-columns:repeat(6,1fr)}
+          .bento > .l2{grid-column:span 3}
+          .bento > .l4{grid-column:span 6}
         }
 
         /* Sommeil — deux colonnes égales, jamais de débordement */
@@ -2572,17 +2656,14 @@ const BlocRoutine = ({quoi, contenu}) => {
 //   — la mosaïque à deux colonnes, avec des cartes qui s'étendent ;
 //   — les pastilles d'état en haut à droite de chaque carte ;
 //   — la rangée de sept jours à cocher (« /7 days this week ») ;
-//   — le médaillon de série et la frise des jalons (1j · 3j · 7j · 14j…) ;
-//   — le VERRE QUI SE REMPLIT. Dans la vidéo c'est l'eau, parce qu'elle a
-//     une habitude « boire de l'eau ». Nour n'en a pas ; sa mesure qui monte
-//     au fil de la journée, ce sont les PAS. Le verre est donc rempli par
-//     les pas, et c'est le même objet : une quantité qui monte vers un but,
-//     qu'on lit d'un coup d'oeil sans lire un chiffre.
+//   — le médaillon de série et la frise des jalons (1j · 3j · 7j · 14j…).
+//
+// Le verre rempli par les pas a existé une journée, le 17 décembre, puis
+// Nour l'a fait retirer : « c'est toujours pas fiable, rends le discret ».
+// Un bel objet qui affiche un chiffre faux est pire qu'une ligne grise.
 
 // Les buts du jour. Dix mille pas est le repère commun ; sept heures et
 // demie est la nuit que Nour visait quand il la notait à la main.
-const BUT_PAS = 10000;
-const BUT_NUIT = 7.5;
 
 const Pastille = ({ children, ton = "neutre" }) => (
   <span className={`past past-${ton}`}>{children}</span>
@@ -2640,33 +2721,6 @@ const FriseJalons = ({ jours }) => {
   );
 };
 
-// LE VERRE. Un contenant qui se remplit : c'est le seul objet de la vidéo qui
-// donne envie de revenir dans la journée, parce qu'on voit le niveau monter.
-const Verre = ({ part, haut = 88 }) => {
-  const id = useId();
-  const p = Math.max(0, Math.min(1, part || 0));
-  const H = 100, W = 58, lip = 6;
-  const niveau = H - lip - (H - lip * 2) * p;
-  return (
-    <svg viewBox={`0 0 ${W} ${H}`} style={{height:haut,width:"auto",display:"block"}}>
-      <defs>
-        <linearGradient id={`v${id}`} x1="0" y1="0" x2="0" y2="1">
-          <stop offset="0%" stopColor={C.gold} stopOpacity=".95"/>
-          <stop offset="100%" stopColor={C.gold} stopOpacity=".45"/>
-        </linearGradient>
-        <clipPath id={`c${id}`}>
-          <path d="M9 4 h40 l-5 90 a3 3 0 0 1 -3 3 h-24 a3 3 0 0 1 -3 -3 z"/>
-        </clipPath>
-      </defs>
-      <g clipPath={`url(#c${id})`}>
-        <rect x="0" y="0" width={W} height={H} fill="rgba(255,255,255,.035)"/>
-        <rect className="verre-eau" x="0" y={niveau} width={W} height={H} fill={`url(#v${id})`}/>
-      </g>
-      <path d="M9 4 h40 l-5 90 a3 3 0 0 1 -3 3 h-24 a3 3 0 0 1 -3 -3 z"
-            fill="none" stroke="rgba(255,255,255,.18)" strokeWidth="1.6"/>
-    </svg>
-  );
-};
 
 function TodayTab({habits,completions,toggle,activeDayKey,setActiveDayKey,score,body,tasks,setTasks,workSess,persRoutines,setPersRoutines,health,streaks,setStreaks,setTab}) {
   const [viewDay, setViewDay] = useState(activeDayKey);
@@ -3038,44 +3092,26 @@ function TodayTab({habits,completions,toggle,activeDayKey,setActiveDayKey,score,
           <AbstinenceCard streaks={streaks} setStreaks={setStreaks} jour={viewDay}/>
         </div>
 
-        {/* LE VERRE. Dans la vidéo il se remplit d'eau parce qu'elle a une
-            habitude « boire de l'eau » ; Nour n'en a pas. Sa mesure qui monte
-            au fil de la journée, ce sont les pas — c'est donc elle qui
-            remplit le verre. Même objet, même plaisir : un niveau qui monte. */}
-        <Card className="bt">
-          <div className="bt-ent">
-            <Icon name="activity" size={13} color={C.gold}/>
-            <span className="bt-t">Pas</span>
-            {pasDuJour != null && pasDuJour >= BUT_PAS && <Pastille ton="or">dépassé</Pastille>}
-          </div>
-          <div className="bt-verre">
-            <Verre part={pasDuJour == null ? 0 : pasDuJour / BUT_PAS}/>
-            <div>
-              <b style={{color: pasDuJour == null ? C.text4 : C.text}}>
-                {pasDuJour == null ? "—" : Math.round(pasDuJour).toLocaleString("fr-FR")}
-              </b>
-              <span>{pasDuJour == null ? "rien reçu" : `sur ${BUT_PAS.toLocaleString("fr-FR")}`}</span>
-            </div>
-          </div>
-        </Card>
-
-        {/* LA NUIT. Pas de verre ici : une nuit ne se remplit pas pendant la
-            journée, elle est déjà jouée. Un chiffre et un but. */}
-        <Card className="bt">
-          <div className="bt-ent">
-            <Icon name="bed" size={13} color={C.gold}/>
-            <span className="bt-t">Nuit</span>
-          </div>
-          <div className="bt-gros" style={{color: nuitDuJour == null ? C.text4 : C.text}}>
-            {nuitDuJour == null ? "—" : `${Math.floor(nuitDuJour)} h ${String(Math.round((nuitDuJour % 1) * 60)).padStart(2, "0")}`}
-          </div>
-          <div className="jauge" style={{marginTop:10}}>
-            <span style={{width:`${Math.round(Math.min(1, (nuitDuJour || 0) / BUT_NUIT) * 100)}%`}}/>
-          </div>
-          <div className="bt-sous">
-            {nuitDuJour == null ? "À noter le soir, en deux taps." : `but ${BUT_NUIT} h`}
-          </div>
-        </Card>
+        {/* LA NUIT, EN PETIT. Le verre rempli par les pas est parti le
+            17 décembre, et la grande carte Nuit avec : « enlève les pas avec
+            le verre, rends la nuit en plus petit car c'est toujours pas
+            fiable, rends le discret ». Il a raison — un chiffre en gros
+            caractères affirme qu'on sait, et on ne sait pas encore. Une
+            ligne sobre dit la mesure sans la vendre. Elle disparaît tout
+            entière quand rien n'est arrivé : une case vide invite à aller
+            réparer une plomberie dont il ne veut plus entendre parler.
+            Les pas restent lisibles dans Moi → Santé, avec leur source. */}
+        {(nuitDuJour != null || pasDuJour != null) && (
+          <button className="veille l2" onClick={()=>setTab("me")}>
+            <Icon name="activity" size={11}/>
+            {nuitDuJour != null && (
+              <span>{Math.floor(nuitDuJour)} h {String(Math.round((nuitDuJour % 1) * 60)).padStart(2, "0")} de sommeil</span>
+            )}
+            {pasDuJour != null && (
+              <span>{Math.round(pasDuJour).toLocaleString("fr-FR")} pas</span>
+            )}
+          </button>
+        )}
 
         {workMin > 0 && (
           <Card className="bt l2">
@@ -7323,81 +7359,244 @@ const CHUTE_FEU    = 12;    // points perdus sur cette fenêtre = incendie
 // Toutes se calculent sur des données qui existent déjà : rien n'est stocké,
 // donc rien à migrer, et une médaille reste vraie si on corrige le passé.
 // Les seuils suivent la hiérarchie de Nour : les prières d'abord.
+// ═══════════════════════════════════════════════════════════════════════════
+// LES MÉDAILLES — des paliers par thème, et on n'en perd jamais une
+// ═══════════════════════════════════════════════════════════════════════════
+// Demandé par Nour le 17 décembre : « on ne peut pas perdre une médaille mais
+// on peut en chercher d'autres lorsqu'on en a eu une — si j'ai réussi
+// l'abstinence 3 jours, je vais chercher 7 jours, ensuite 10, ensuite 15 ».
+//
+// Trois règles, et il ne faut en défaire aucune :
+//
+// 1. **Une médaille gagnée l'est pour toujours.** Toutes les mesures sont
+//    donc des RECORDS ou des TOTAUX, jamais un état courant. La première
+//    version calculait la meilleure série « sur les soixante derniers
+//    jours » : une série de dix jours en septembre sortait de la fenêtre en
+//    novembre et la médaille disparaissait de l'écran. C'était exactement ce
+//    qu'il ne veut pas. Les séries se mesurent maintenant sur TOUT
+//    l'historique.
+// 2. **Un thème, une échelle.** On ne mélange pas « sept jours d'affilée » et
+//    « cinquante fois en tout » dans la même colonne : l'une se perd quand on
+//    rate un jour, l'autre non, et les deux côte à côte ne veulent plus rien
+//    dire.
+// 3. **La prochaine d'abord.** Ce qui motive, c'est le palier suivant, pas le
+//    tas de jetons déjà gagnés. Chaque colonne met donc en avant celui qu'on
+//    est en train de chercher, avec sa jauge.
+//
+// Rien n'est stocké : tout est recalculé à l'affichage, comme le jardin.
+
+// Les paliers d'une série de jours consécutifs. Resserrés au début — il faut
+// qu'une médaille tombe dans la première semaine, sinon rien ne démarre — et
+// espacés ensuite.
+const PALIERS_SERIE = [3, 7, 14, 30, 60, 100, 180, 365];
+// Les paliers d'un total cumulé, où chaque jour compte même isolé.
+const PALIERS_TOTAL = [10, 25, 50, 100, 250, 500];
+
+// La plus longue série de jours consécutifs d'une habitude, sur TOUT
+// l'historique. Les jours où l'habitude n'était pas due ne cassent pas la
+// série : mettre une routine en pause ne doit rien détruire, c'est déjà vrai
+// pour le score et pour le jardin.
+function meilleureSerieHabitude(h, completions, ancre) {
+  if (!h) return { record: 0, actuelle: 0 };
+  const jours = Object.keys(completions || {}).sort();
+  if (!jours.length) return { record: 0, actuelle: 0 };
+  let d = jours[0], record = 0, suite = 0;
+  while (d <= ancre) {
+    if (countsOn(h, d, completions)) {
+      if ((completions[d] || {})[h.id]) { suite++; if (suite > record) record = suite; }
+      else suite = 0;
+    }
+    d = addDays(d, 1);
+  }
+  return { record, actuelle: suite };
+}
+
+// Le nombre de fois qu'une habitude a été cochée, depuis toujours.
+function totalHabitude(h, completions) {
+  if (!h) return 0;
+  let n = 0;
+  for (const d of Object.keys(completions || {})) if ((completions[d] || {})[h.id]) n++;
+  return n;
+}
+
+// Les habitudes visées, reconnues par leur nom. Le même principe que PILIERS :
+// Nour a écrit ses routines à sa façon, et le code s'adapte à elles plutôt
+// que l'inverse.
+const CIBLES_MED = {
+  prieres: [/^\s*5\s*pri[eè]res?/i],
+  fajr:    [/fajr/i],
+  verset:  [/verset/i, /coran/i],
+  sport:   [/^\s*sport\s*$/i, /pompes/i, /abdos/i, /muscu/i, /course/i],
+  nod:     [/^\s*no\s*d\s*$/i, /^\s*no\s*m\s*$/i],
+};
+const trouveHab = (habits, cle) => {
+  const motifs = CIBLES_MED[cle] || [];
+  for (const m of motifs) {
+    const h = (habits || []).find(x => m.test(x.label || ""));
+    if (h) return h;
+  }
+  return null;
+};
+
 function medaillesDe({ habits, completions, journal, streaks, tasks, jardin, ancre }) {
   const J = journal || {};
   const joursSuivis = Object.keys(completions || {})
     .filter(d => Object.values(completions[d] || {}).some(Boolean)).length;
   const soirs = Object.values(J).filter(e => e?.checkin).length;
-  const serie = serieAbstinence(streaks, ancre);
-  const recordAbs = serie?.record || 0;
   const faites = (tasks || []).filter(t => t.done).length;
-  const enFleur = jardin.cats.filter(c => jardin.etat[c].palier === 5).length;
   const meilleurPalier = Math.max(0, ...jardin.cats.map(c => jardin.etat[c].palierRecord));
 
-  // Les sept derniers jours de prières, d'affilée et sans trou.
-  const hPri = (habits || []).find(h => /^\s*5\s*pri[eè]res?/i.test(h.label || ""));
-  let semainePri = 0, courante = 0;
-  if (hPri) {
-    for (let i = 59; i >= 0; i--) {
-      const d = addDays(ancre, -i);
-      if (!countsOn(hPri, d, completions)) continue;
-      if ((completions?.[d] || {})[hPri.id]) { courante++; semainePri = Math.max(semainePri, courante); }
-      else courante = 0;
-    }
+  const hPri = trouveHab(habits, "prieres");
+  const hFajr = trouveHab(habits, "fajr");
+  const hVerset = trouveHab(habits, "verset");
+  const hSport = trouveHab(habits, "sport");
+  const hNod = trouveHab(habits, "nod");
+
+  const sPri = meilleureSerieHabitude(hPri, completions, ancre);
+  const sFajr = meilleureSerieHabitude(hFajr, completions, ancre);
+  const sVerset = meilleureSerieHabitude(hVerset, completions, ancre);
+  const serieAbs = serieAbstinence(streaks, ancre);
+
+  // Un thème = une colonne. `mesure` dit en trois mots ce qu'on compte : sans
+  // ça, « 7 » peut vouloir dire sept jours d'affilée ou sept fois en tout.
+  // `mesure` et `unite` arrivent en deux formes, singulier puis pluriel :
+  // « 1 jours d'affilée » et « 1 paliers » se lisaient comme un bug, et un
+  // écran qui a l'air cassé fait douter de tout ce qu'il affiche.
+  const ac = (paire, n) => (n < 2 ? paire[0] : paire[1]);
+  const theme = (id, nom, icon, mesure, valeur, paliers, unite, note) => ({
+    id, nom, icon, valeur, note, mesure: ac(mesure, valeur),
+    paliers: paliers.map(cible => ({
+      id: `${id}${cible}`, cible,
+      titre: `${cible} ${ac(unite, cible)}`,
+      gagnee: valeur >= cible,
+      reste: Math.max(0, cible - valeur),
+      part: Math.min(1, cible ? valeur / cible : 0),
+    })),
+  });
+
+  const brut = [
+    hPri && theme("pri", "Les prières", "moon", ["jour d'affilée", "jours d'affilée"],
+      sPri.record, PALIERS_SERIE, ["jour", "jours"],
+      "Les cinq prières, sans en rater une seule journée."),
+    hFajr && theme("fajr", "Le Fajr", "sun", ["jour d'affilée", "jours d'affilée"],
+      sFajr.record, PALIERS_SERIE, ["jour", "jours"],
+      "Levé pour le Fajr, jour après jour."),
+    hVerset && theme("verset", "Le Coran", "book", ["jour d'affilée", "jours d'affilée"],
+      sVerset.record, PALIERS_SERIE, ["jour", "jours"],
+      "Un verset chaque jour, sans sauter un jour."),
+    // L'abstinence a DEUX échelles, et elles ne disent pas la même chose :
+    // la série récompense la profondeur, le total récompense le volume. Une
+    // rupture coupe la première et ne touche pas la seconde — c'est ce qui
+    // fait qu'un mauvais mois n'efface rien.
+    serieAbs && theme("abs", "L'abstinence", "flame", ["jour d'affilée", "jours d'affilée"],
+      serieAbs.record || 0, PALIERS_SERIE, ["jour", "jours"],
+      "La plus longue série tenue. Une rupture ne l'efface pas : le record reste."),
+    hNod && theme("nod", "No D", "shield", ["jour en tout", "jours en tout"],
+      totalHabitude(hNod, completions), PALIERS_TOTAL, ["jour", "jours"],
+      "Le nombre total de journées tenues, isolées ou non."),
+    hSport && theme("sport", "Le sport", "activity", ["séance en tout", "séances en tout"],
+      totalHabitude(hSport, completions), PALIERS_TOTAL, ["séance", "séances"],
+      "Chaque séance compte, quel que soit le rythme."),
+    theme("cons", "La constance", "check", ["jour suivi", "jours suivis"],
+      joursSuivis, [30, 100, 200, 365, 500], ["jour", "jours"],
+      "Les journées où tu as coché au moins une chose."),
+    theme("soir", "Les soirs", "moon", ["debrief", "debriefs"],
+      soirs, [7, 30, 100, 200], ["soir", "soirs"],
+      "Les soirs où tu as fait le point."),
+    theme("jardin", "Le jardin", "sprout", ["palier", "paliers"],
+      meilleurPalier, [1, 2, 3, 4, 5], ["palier", "paliers"],
+      "Le plus haut palier atteint par une plante."),
+    theme("taches", "Les tâches", "listCheck", ["terminée", "terminées"],
+      faites, PALIERS_TOTAL, ["tâche", "tâches"],
+      "Les tâches cochées depuis le début."),
+  ].filter(Boolean);
+
+  // Chaque colonne porte sa prochaine marche : c'est elle qui motive.
+  for (const t of brut) {
+    t.gagnees = t.paliers.filter(p => p.gagnee).length;
+    t.prochain = t.paliers.find(p => !p.gagnee) || null;
   }
-
-  const M = (id, nom, dit, val, cible, icon) => ({ id, nom, dit, val, cible, icon,
-    gagnee: val >= cible, reste: Math.max(0, cible - val) });
-
-  return [
-    M("pri7",   "Sept jours de prières", "Les cinq prières, sept jours de suite", semainePri, 7, "moon"),
-    M("pri30",  "Un mois de prières",    "Trente jours de suite sans en rater",   semainePri, 30, "moon"),
-    M("abs7",   "Une semaine tenue",     "Sept jours sans rupture",               recordAbs, 7, "flame"),
-    M("abs30",  "Un mois tenu",          "Trente jours sans rupture",             recordAbs, 30, "flame"),
-    M("j30",    "Trente jours suivis",   "Trente journées remplies",              joursSuivis, 30, "check"),
-    M("j100",   "Cent jours suivis",     "Cent journées remplies",                joursSuivis, 100, "check"),
-    M("soir30", "Trente soirs",          "Trente debriefs du soir",               soirs, 30, "book"),
-    M("fleur",  "Première fleur",        "Une plante arrivée au bout",            meilleurPalier, 5, "sprout"),
-    M("fleur3", "Trois en fleur",        "Trois plantes en fleur en même temps",  enFleur, 3, "sprout"),
-    M("t50",    "Cinquante tâches",      "Cinquante tâches terminées",            faites, 50, "listCheck"),
-  ];
+  return brut;
 }
 
+// La grille des médailles. Une COLONNE par thème, comme Nour l'a demandé :
+// « on voit par colonne chacun des domaines avec toutes les médailles que je
+// peux explorer ». Deux colonnes sur téléphone, autant que la place le permet
+// sur un écran large.
 const Medailles = ({ liste }) => {
-  const [choisie, setChoisie] = useState(null);
-  const gagnees = liste.filter(m => m.gagnee);
-  // La prochaine : la plus proche du but parmi celles qui restent. Pas la
-  // plus facile dans l'absolu — celle dont il reste le moins à faire.
-  const prochaine = liste.filter(m => !m.gagnee)
-    .sort((a, b) => (a.reste / a.cible) - (b.reste / b.cible))[0];
-  const suivante = (choisie && liste.find(m => m.id === choisie)) || prochaine;
+  const [ouvert, setOuvert] = useState(null);
+  const gagnees = liste.reduce((n, t) => n + t.gagnees, 0);
+  const total = liste.reduce((n, t) => n + t.paliers.length, 0);
+  // La plus proche, tous thèmes confondus : la seule à mettre en tête.
+  const viser = liste
+    .filter(t => t.prochain)
+    .map(t => ({ t, p: t.prochain }))
+    .sort((a, b) => b.p.part - a.p.part)[0];
+  const fiche = ouvert ? liste.find(t => t.id === ouvert) : null;
+
   return (
     <div className="jardin-courbe">
       <div className="jcs-ent">
         <span className="jcs-t">Médailles</span>
-        <span className="jc-var haut">{gagnees.length} / {liste.length}</span>
+        <span className="jc-var haut">{gagnees} / {total}</span>
       </div>
-      <div className="med-rang">
-        {liste.map(m => (
-          <button key={m.id} onClick={()=>setChoisie(c => c === m.id ? null : m.id)}
-            className={`med ${m.gagnee ? "on" : ""} ${choisie === m.id ? "vue" : ""}`}
-            aria-label={`${m.nom} — ${m.dit}`}>
-            <Icon name={m.icon} size={14}/>
+
+      {viser && (
+        <div className="med-suiv">
+          <b>Au plus près : {viser.t.nom} — {viser.p.titre}</b>
+          <span>{viser.t.valeur} sur {viser.p.cible}, il en reste {viser.p.reste}.</span>
+          <span className="med-jauge"><i style={{width:`${Math.round(viser.p.part * 100)}%`}}/></span>
+        </div>
+      )}
+
+      <div className="med-grille">
+        {liste.map(t => (
+          <button key={t.id} className="med-col" onClick={()=>setOuvert(t.id)}>
+            <div className="mc-ent">
+              <Icon name={t.icon} size={13} color={t.gagnees ? C.gold : C.text4}/>
+              <span className="mc-nom">{t.nom}</span>
+            </div>
+            <div className="mc-val"><b>{t.valeur}</b> {t.mesure}</div>
+            <div className="mc-paliers">
+              {t.paliers.map(p => (
+                <span key={p.id}
+                  className={`mc-p ${p.gagnee ? "on" : p === t.prochain ? "vise" : ""}`}>
+                  <i>{p.cible}</i>
+                  {p === t.prochain && (
+                    <em><u style={{width:`${Math.round(p.part * 100)}%`}}/></em>
+                  )}
+                </span>
+              ))}
+            </div>
           </button>
         ))}
       </div>
-      {suivante && (
-        <div className="med-suiv">
-          <b>{suivante.gagnee ? suivante.nom : `Prochaine : ${suivante.nom}`}</b>
-          <span>
-            {suivante.dit} — {suivante.gagnee
-              ? "gagnée."
-              : `${suivante.val} sur ${suivante.cible}, il en reste ${suivante.reste}.`}
-          </span>
-          <span className="med-jauge">
-            <i style={{width:`${Math.min(100, Math.round(100 * suivante.val / suivante.cible))}%`}}/>
-          </span>
-        </div>
+
+      {fiche && (
+        <Modal title={fiche.nom} onClose={()=>setOuvert(null)}>
+          <div style={{display:"flex",flexDirection:"column",gap:14}}>
+            <div style={{fontSize:13,color:C.text2,lineHeight:1.6}}>{fiche.note}</div>
+            <div style={{fontSize:28,fontWeight:800,letterSpacing:-1,color:C.gold}}>
+              {fiche.valeur} <span style={{fontSize:13,fontWeight:600,color:C.text3}}>{fiche.mesure}</span>
+            </div>
+            <div style={{display:"flex",flexDirection:"column",gap:8}}>
+              {fiche.paliers.map(p => (
+                <div key={p.id} className={`mf-l ${p.gagnee ? "on" : ""}`}>
+                  <span className="mf-j">{p.gagnee ? <Icon name="check" size={12} stroke={3.4}/> : null}</span>
+                  <span className="mf-t">{p.titre}</span>
+                  <span className="mf-e">
+                    {p.gagnee ? "gagnée" : `il en reste ${p.reste}`}
+                  </span>
+                </div>
+              ))}
+            </div>
+            <div className="soir-pied">
+              Une médaille gagnée l'est pour toujours : tout se compte en
+              records et en totaux, jamais sur une fenêtre qui glisse. Une
+              mauvaise semaine ne peut donc rien reprendre.
+            </div>
+          </div>
+        </Modal>
       )}
     </div>
   );
