@@ -672,7 +672,106 @@ accordés à chaque palier, sinon l'or déborde ou laisse une bande noire. Les
 grilles s'élargissent en même temps (`.cat-grid`, `.med-grille`, `.bento`) :
 sans ça les cartes s'étirent jusqu'à devenir des bandeaux vides.
 
-## Santé : montrer la matière brute (Moi → Santé)
+## Le sommeil et les pas : la semaine, à la main (17 décembre 2026, le soir)
+
+Après trois tentatives de synchronisation automatique — raccourci iOS,
+plausibilité à la lecture, Health Auto Export — Nour a tranché : « enlève
+sommeil et pas, avec le truc qu'on avait setup qui calcule. Maintenant chaque
+fin de semaine tu me fais un rappel sur l'application, une bande tout en haut,
+pour me dire d'envoyer mon screen de sommeil et de pas hebdomadaire moyenne
+sur Google Health. »
+
+Ce qui a été retiré de l'écran : la ligne de veille sur l'accueil, la carte
+« Ta nuit » du rituel du soir (`ChoixNuit`), et l'écran Moi → Santé.
+**Rien n'a été supprimé côté données ni côté serveur** : `/api/health`, le
+document `health` et `lireHealthAutoExport` sont intacts, avec leurs tests.
+Le jour où une source horodatée arrive, il n'y a qu'à rebrancher l'affichage.
+Les 48 nuits saisies à la main entre avril et septembre continuent
+d'alimenter le moteur d'associations par `sommeilH`.
+
+Ce qui l'a remplacé : le document **`semaines`**, clé = le lundi
+(`lundiDe`), valeur `{sommeil, pas, at}`. Il est dans `DATA_KEYS`, donc la
+sauvegarde le ramasse.
+
+Quatre décisions à ne pas défaire :
+
+- **Deux champs, pas une photo.** Il a demandé à envoyer la capture et que
+  l'application la lise. Le fournisseur gratuit annonce `"vision": false` et
+  ne reçoit que du texte (vérifié sur `text.pollinations.ai/models` : un
+  seul modèle, `openai-fast`). Construire l'envoi d'image aurait donné un
+  bouton qui échoue une fois sur deux — exactement ce qui l'a épuisé avec
+  Raccourcis. Il recopie deux nombres : quinze secondes, et ça ne peut pas
+  se tromper. Un lecteur d'image se posera par-dessus sans toucher au
+  stockage, le jour où une IA qui voit est branchée.
+- **La semaine, pas le jour.** Google Health donne la moyenne hebdomadaire
+  d'un coup d'oeil ; sept chiffres par semaine, personne ne les saisit.
+- **Ces moyennes n'entrent PAS dans le moteur d'associations.** Une moyenne
+  de semaine étalée sur sept jours fabriquerait sept valeurs identiques :
+  une variable sans variance à l'intérieur d'une semaine, qui inventerait
+  des paliers. Elles vivent dans `CorpsSection`, deuxième section de
+  l'onglet Analyse, et chaque ligne se rouvre pour corriger une faute.
+- **Le bandeau ne réclame qu'une semaine la première fois**
+  (`semaineADemander`). Réclamer trois semaines d'affilée à quelqu'un qui
+  n'en a jamais noté une, c'est un bandeau qu'on apprend à fermer sans le
+  lire. Une fois qu'il en a noté une, on rattrape jusqu'à trois semaines en
+  arrière, mais jamais avant la première renseignée. « Plus tard » n'écarte
+  que pour la visite en cours : rien n'est stocké, donc rien à nettoyer.
+
+## L'ère des médailles, et ce qui a été retiré
+
+Nour, le 17 décembre : « y a beaucoup de choses qui étaient comptées avant la
+nouvelle version de Growth, des stats que j'ai pas envie de réellement
+compter ».
+
+**`ERE = "2026-12-06"`** — la reprise de l'application, et aussi la date de
+`streaks.abstinence.debut`, donc une seule origine partout.
+
+- **Les TOTAUX repartent de l'ère** : No D, le sport, les bonnes journées,
+  les tâches. La fiche de chaque colonne le dit à l'écran — sans ça, « No D
+  12 » après « 57 » la veille passe pour une perte de données.
+- **Les RECORDS courent sur tout l'historique** : vingt et un jours de
+  prières d'affilée, c'est un fait, pas un cumul gonflé par un suivi
+  approximatif. Effacer un record serait une punition.
+
+Vérifié sur les vraies données au moment du changement : No D 57 au total →
+**12 depuis l'ère**, donc le palier 10 gagné et 25 visé — exactement ce que
+Nour décrivait. Les tâches ne portent `doneAt` que depuis le 17 décembre :
+le compteur démarre donc à 0 et ne ment pas, au lieu d'afficher 69 tâches
+dont aucune n'est datée.
+
+**« Jours suivis » est devenu « Les bonnes journées » (≥ 75 %).** Sa
+remarque : « juste un cocher je sais pas si c'est utile ». Il a raison — ça
+récompensait l'ouverture de l'application, pas la journée tenue. 75 % est son
+chiffre, et il est au-dessus du seuil de 70 % du récap : une bonne journée
+doit vouloir dire quelque chose de plus que « correcte ». Échelle propre
+(`PALIERS_JOURNEES` : 5 · 15 · 30 · 60 · 120 · 250), sinon la première
+médaille est hors de portée pendant des mois. Mesuré : 8 depuis l'ère.
+
+**Retirés** : « Les soirs » et « Le jardin ». Sa règle, et elle vaut pour
+tout le reste : « on n'est pas là pour faire une application remplie d'infos
+juste pour remplir, on veut l'essentiel ».
+
+## L'accueil vivant (17 décembre 2026)
+
+- **Les prières tiennent sur UNE ligne** (`.bt-serre`). La lettre du jour vit
+  DANS la pastille, qui se remplit d'or quand c'est fait : 57 px au lieu de
+  110 pour la même information. Dans une ligne serrée c'est le titre qui se
+  faisait rogner en « PRIÈR… » — `.bt-serre .bt-t` ne cède plus, ce sont les
+  pastilles qui rétrécissent.
+- **L'aurore respire** : 18 s par cycle, 4,5 % d'amplitude. Plus rapide ou
+  plus ample, ça devient un clignotement et ça fatigue en trois jours.
+- **Un halo très lent derrière toute la page** (`.growth-column::before`,
+  34 s) : on ne le voit pas, il empêche le noir d'être plat.
+- **Le score monte** jusqu'à sa valeur en 600 ms (`useCompteur`), à
+  l'ouverture et à chaque case cochée. C'est le SEUL chiffre animé de
+  l'application : le score du jour est ce qu'on vient chercher.
+- Les deux animations de fond s'arrêtent sous `prefers-reduced-motion`.
+
+## Santé : montrer la matière brute — RETIRÉ le 17 décembre au soir
+
+*L'écran a vécu quelques heures ; il est parti avec le reste de la montre.
+Le texte reste ici parce que le raisonnement vaudra encore si la mesure
+automatique revient un jour.*
 
 « Même les pas n'étaient pas cohérents, c'était beaucoup trop, et même le
 sommeil trop par rapport à ce qui était réellement. » Il avait raison, et il
