@@ -372,21 +372,56 @@ const premierDe = (o, cles) => {
   return null;
 };
 
+// La date d'un point Health Auto Export : « 2026-12-17 00:00:00 +0100 ».
+// On ne garde que le jour, tel qu'il a été écrit par le téléphone — le
+// convertir en UTC le ferait basculer la veille une nuit sur deux.
+const jourHAE = (v) => {
+  const m = String(v || "").match(/^(\d{4}-\d{2}-\d{2})/);
+  return m ? m[1] : null;
+};
+
+// Health Auto Export poste une enveloppe { data: { metrics: [...] } }, chaque
+// mesure portant une LISTE de points datés. Avec « Summarize Data » et un
+// regroupement par jour, il y a un point par jour — et l'envoi peut couvrir
+// plusieurs jours d'un coup, ce qui comble tout seul une coupure.
+//
+// Le lecteur rend donc UN OBJET PAR JOUR, du plus ancien au plus récent. Il
+// reste volontairement tolérant (plusieurs noms acceptés pour chaque champ,
+// brut conservé) : le format n'est pas documenté publiquement dans le détail,
+// et une donnée mal lue ne doit jamais être une donnée perdue.
 function lireHealthAutoExport(body) {
+  // « Batch Requests » peut envoyer un tableau d'enveloppes.
+  if (Array.isArray(body)) {
+    const tout = body.map(lireHealthAutoExport).filter(Boolean).flat();
+    return tout.length ? tout : null;
+  }
   const metrics = body?.data?.metrics || body?.metrics;
   if (!Array.isArray(metrics) || !metrics.length) return null;
 
-  const out = { raw: JSON.stringify(body).slice(0, 20000) };
+  const brut = JSON.stringify(body).slice(0, 20000);
+  const parJour = new Map();
+  const pour = (d) => {
+    if (!parJour.has(d)) parJour.set(d, { date: d, raw: brut });
+    return parJour.get(d);
+  };
   let vu = false;
 
   for (const m of metrics) {
     const nom = String(m?.name || "").toLowerCase();
     const pts = Array.isArray(m?.data) ? m.data : [];
-    if (!pts.length) continue;
-    // Le point le plus récent : l'application peut en envoyer plusieurs jours
-    // d'un coup après une coupure, et c'est la nuit d'hier qui nous intéresse.
-    const dernier = pts[pts.length - 1];
+    for (const pt of pts) {
+      const d = jourHAE(premierDe(pt, ["date", "sleepStart", "startDate", "start"]));
+      if (!d) continue;
+      if (lirePoint(nom, pt, pour(d))) vu = true;
+    }
+  }
+  if (!vu) return null;
+  return [...parJour.keys()].sort().map(d => parJour.get(d));
+}
 
+// Un point, une mesure, un jour. Rend vrai si quelque chose a été compris.
+function lirePoint(nom, dernier, out) {
+  {
     if (nom === "sleep_analysis" || nom === "sleep") {
       const stades = ["core", "deep", "rem"]
         .map(k => Number(dernier?.[k]))
@@ -394,7 +429,7 @@ function lireHealthAutoExport(body) {
       const total = premierDe(dernier, ["totalSleep", "asleep", "sleep", "value", "qty"])
                  ?? (stades.length ? stades.reduce((a, b) => a + b, 0) : null);
       const mins = total == null ? null : enMinutes(total);
-      if (mins != null) { out.sleepMin = mins; vu = true; }
+      if (mins != null) out.sleepMin = mins;
       const lit = premierDe(dernier, ["inBed", "inbed"]);
       if (lit != null) out.inBedMin = enMinutes(lit);
       const eveil = premierDe(dernier, ["awake", "eveille"]);
@@ -403,27 +438,18 @@ function lireHealthAutoExport(body) {
       const fin = premierDe(dernier, ["sleepEnd", "endDate", "inBedEnd"]);
       if (deb) out.sleepStart = String(deb);
       if (fin) out.sleepEnd = String(fin);
-      continue;
+      return out.sleepMin != null;
     }
 
     const champ = HAE_CHAMPS[nom];
-    if (!champ) continue;
+    if (!champ) return false;
     const q = premierDe(dernier, ["qty", "value", "Avg", "avg", "sum"]);
     const n = Number(q);
-    if (isFinite(n)) {
-      out[champ] = champ === "steps" ? Math.round(n)
-                 : champ === "exerciseMin" ? Math.round(n)
-                 : Math.round(n * 10) / 10;
-      vu = true;
-    }
-    // La date du point sert de date du jour si on n'en a pas d'autre.
-    if (!out.date) {
-      const d = String(premierDe(dernier, ["date", "startDate"]) || "");
-      const iso = d.match(/^(\d{4})-(\d{2})-(\d{2})/);
-      if (iso) out.date = iso[0];
-    }
+    if (!isFinite(n)) return false;
+    out[champ] = champ === "steps" || champ === "exerciseMin"
+      ? Math.round(n) : Math.round(n * 10) / 10;
+    return true;
   }
-  return vu ? out : null;
 }
 
 // Une durée envoyée telle quelle : un nombre de minutes, « 7h12 », « 7:12 »…
@@ -499,8 +525,15 @@ export default async function handler(req, res) {
   }
   // Health Auto Export envoie sa propre enveloppe. On la traduit AVANT tout
   // le reste, pour que la suite ne connaisse qu'un seul format.
+  // Health Auto Export peut couvrir plusieurs jours d'un seul envoi : le
+  // dernier suit le chemin normal, les précédents sont écrits en plus. C'est
+  // ce qui rattrape tout seul une coupure, sans rien à relancer à la main.
   const hae = lireHealthAutoExport(body);
-  if (hae) body = { ...hae, src: "health-auto-export" };
+  let joursEnPlus = [];
+  if (hae && hae.length) {
+    joursEnPlus = hae.slice(0, -1);
+    body = { ...hae[hae.length - 1], src: "health-auto-export" };
+  }
   if (!body || typeof body !== "object") {
     return dire(400, "Corps de requête illisible.");
   }
@@ -672,6 +705,29 @@ export default async function handler(req, res) {
 
     current[day] = { ...avant, ...entry };
 
+    // Les jours précédents du même envoi. Même règle de vraisemblance, et
+    // comme pour le jour courant une nuit déjà enregistrée ne peut que
+    // s'allonger : on n'écrase jamais une mesure plus longue.
+    for (const j of joursEnPlus) {
+      if (!j.date) continue;
+      const vieux = current[j.date] || {};
+      const horo = !!(j.sleepStart && j.sleepEnd);
+      let dt = false, pq = null;
+      if (j.sleepMin != null && !horo) {
+        if (j.sleepMin < 240)      { dt = true; pq = "moins de quatre heures, probablement un bout de nuit"; }
+        else if (j.sleepMin > 600) { dt = true; pq = "plus de dix heures, probablement deux nuits additionnées ou du temps au lit compté comme dormi"; }
+      }
+      const garde = vieux.sleepMin != null && j.sleepMin != null && j.sleepMin < vieux.sleepMin;
+      current[j.date] = {
+        ...vieux, ...j,
+        at: new Date().toISOString(),
+        src: "health-auto-export",
+        douteux: garde ? (vieux.douteux ?? false) : dt,
+        pourquoiDouteux: garde ? (vieux.pourquoiDouteux ?? null) : pq,
+        sleepMin: garde ? vieux.sleepMin : (j.sleepMin ?? vieux.sleepMin ?? null),
+      };
+    }
+
     const put = await fetch(DOC, {
       method: "PATCH",
       headers: { "Content-Type": "application/json" },
@@ -720,3 +776,7 @@ export default async function handler(req, res) {
     return dire(502, "Base injoignable : " + String(e?.message || e));
   }
 }
+
+// Exporté pour les tests hors ligne (scripts/test-health.mjs). Vercel ne
+// sert que le défaut ; un export de plus ne change rien au déploiement.
+export { lireHealthAutoExport };

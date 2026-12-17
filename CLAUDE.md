@@ -881,12 +881,32 @@ Trois réponses, et il faut les trois :
    Le serveur marque en plus `douteux` à l'écriture, avec la raison.
    **Tout ce qui lit une nuit de la montre doit passer par `nuitFiable`** —
    l'accueil et l'agent IA affichaient « 1 h 48 dormi » sans sourciller.
-2. **Health Auto Export.** `/api/health` lit maintenant son JSON
+2. **Health Auto Export.** `/api/health` lit son JSON
    (`lireHealthAutoExport`) : des mesures horodatées, postées toutes seules,
-   sans Raccourcis. Le lecteur est **volontairement tolérant** — le format
-   exact n'est pas documenté publiquement — et conserve le brut dans `raw` :
-   un seul envoi réel suffira à finir le travail, sans qu'aucune nuit ait
-   été perdue entre-temps.
+   sans Raccourcis. Le format est celui de HealthyApps
+   (`help.healthyapps.dev/en/health-auto-export/export-format`), vérifié et
+   figé par `scripts/test-health.mjs`, que `npm test` lance :
+   `{data:{metrics:[{name, units, data:[{qty, date, …}]}]}}`, la date en
+   `yyyy-MM-dd HH:mm:ss Z`, et `sleep_analysis` en **heures décimales**
+   (`totalSleep`, `asleep`, `core`, `deep`, `rem`, `inBed`, `awake`,
+   `sleepStart`, `sleepEnd`).
+   Trois choses à ne pas défaire :
+   - **Le lecteur rend UN OBJET PAR JOUR**, pas seulement le dernier. Un
+     envoi qui couvre une semaine comble la semaine : c'est ce qui rattrape
+     une coupure sans rien relancer à la main.
+   - **La date est prise telle que le téléphone l'a écrite** (`jourHAE` ne
+     garde que `yyyy-MM-dd`). La convertir en UTC ferait basculer la veille
+     une nuit sur deux.
+   - **Il reste tolérant et garde le brut dans `raw`** : plusieurs noms
+     acceptés par champ, et une donnée mal lue n'est jamais une donnée
+     perdue.
+   Côté iPhone : Export → Automated → New Automation → **REST API** +
+   **JSON**, Data Type **Health Metrics**, **Summarize Data** activé avec un
+   regroupement **par jour** (c'est ce réglage qui supprime le double
+   comptage), **Batch Requests** activé, le jeton dans **HTTP Headers**
+   (`x-growth-token`). Les automatisations demandent la version **Premium**
+   de l'app (24,99 $ à vie ou 6,99 $/an) — l'export manuel, lui, est inclus
+   dans Basic.
 3. **La saisie à la main revient**, dans le rituel du soir (`ChoixNuit`,
    carte « Ta nuit »). Depuis le 6 décembre il n'y avait plus AUCUN moyen de
    noter une nuit : la carte Sommeil avait quitté l'accueil et la montre

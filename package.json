@@ -8,7 +8,7 @@
     "build": "vite build",
     "lint": "eslint .",
     "preview": "vite preview",
-    "test": "node scripts/test-stats.mjs"
+    "test": "node scripts/test-stats.mjs && node scripts/test-health.mjs"
   },
   "dependencies": {
     "firebase": "^12.12.1",
