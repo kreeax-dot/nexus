@@ -504,7 +504,16 @@ const isoEnH = (iso) => {
 // le jour où on saura les relire elles reviendront toutes seules.
 // Une nuit horodatée (`sleepStart` + `sleepEnd`) échappe au filtre : là, on
 // sait de quelle nuit on parle.
-const NUIT_MIN = 180, NUIT_MAX = 840;   // 3 h et 14 h
+// Ce qu'une nuit peut durer quand RIEN ne dit à quelle nuit elle appartient.
+// La fenêtre était 3 h – 14 h ; elle est passée à 4 h – 10 h le 17 décembre,
+// après que Nour a signalé que le sommeil était « trop par rapport à ce qui
+// était réellement ». Les deux erreurs existent et viennent de la même cause
+// — des durées sans dates : une nuit coupée en deux donne 3 h 06, deux nuits
+// additionnées ou « au lit » compté comme dormi donne 10 h 55. Aucune des
+// deux n'est écrasée ni perdue ; elles sortent seulement des calculs.
+// Une nuit HORODATÉE (Health Auto Export) n'est jamais filtrée : on sait
+// quand elle commence et quand elle finit, donc il n'y a rien à deviner.
+const NUIT_MIN = 240, NUIT_MAX = 600;   // 4 h et 10 h
 const nuitFiable = (h) => {
   if (!h || h.sleepMin == null || !isFinite(h.sleepMin)) return false;
   if (h.douteux) return false;
@@ -1390,6 +1399,31 @@ const Feuille = () => (
         .cat-grid{display:grid;grid-template-columns:1fr 1fr;gap:10px;align-items:start}
         .cat-case{margin:0}
         .cat-case.ouverte{grid-column:1 / -1}
+        /* L'apercu dans la case repliee : les habitudes du domaine,
+           cochables sur place. C'est ce qui remplit la case au lieu d'un
+           ratio et d'une barre, et ca evite un aller-retour pour cocher. */
+        .sante-l{display:grid;grid-template-columns:62px 1fr 1fr auto;gap:8px;
+          align-items:center;padding:8px 0;border-bottom:1px solid ${C.border};
+          font-size:12.5px}
+        .sante-l:last-of-type{border-bottom:none}
+        .sante-d{font-size:11px;color:${C.text4}}
+        .sante-v{color:${C.text2}}
+        .sante-ko{font-size:10px;font-weight:700;color:${C.red};
+          background:rgba(255,69,58,.1);border-radius:999px;padding:2px 7px}
+
+        .cat-apercu{display:flex;flex-direction:column;gap:2px;margin-top:10px;
+          padding-top:9px;border-top:1px solid ${C.border}}
+        .ca-l{display:flex;align-items:center;gap:7px;width:100%;background:none;
+          border:none;padding:5px 0;cursor:pointer;font-family:inherit;text-align:left}
+        .ca-p{width:16px;height:16px;border-radius:50%;flex-shrink:0;
+          border:1.5px solid ${C.border2};display:flex;align-items:center;
+          justify-content:center;color:${ON_GOLD};transition:all .18s var(--spring)}
+        .ca-l.ok .ca-p{background:${C.gold};border-color:${C.gold}}
+        .ca-n{font-size:11.5px;color:${C.text3};line-height:1.3;
+          overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+        .ca-l.ok .ca-n{color:${C.text2}}
+        .ca-plus{background:none;border:none;padding:4px 0 0;cursor:pointer;
+          font-family:inherit;font-size:10.5px;color:${C.text4};text-align:left}
         .cat-tete{display:flex;flex-direction:column;gap:7px;text-align:left}
         /* ATTENTION : 14 sans unité est invalide pour une marge, et le
            navigateur jette la déclaration entière — sans un mot. La barre de
@@ -1573,6 +1607,70 @@ const Feuille = () => (
         /* Titres de section de la page Analyse. Ils remplacent les cartes
            empilees sans hierarchie : on doit pouvoir sauter une section d'un
            coup d'oeil au lieu de tout lire. */
+        /* ── LA MOSAIQUE DE L'ACCUEIL ───────────────────────────────────
+           Deux colonnes sur telephone. Une carte qui a besoin de place en
+           prend deux. C'est ce qui remplit l'ecran sans l'allonger : la
+           meme matiere sur deux colonnes tient sur moitie moins de hauteur,
+           et on voit tout sans faire defiler. */
+        .bento{display:grid;grid-template-columns:1fr 1fr;gap:10px;align-items:start}
+        .bento > .l2{grid-column:span 2}
+        @media (min-width:700px){
+          .bento{grid-template-columns:repeat(4,1fr)}
+          .bento > .l2{grid-column:span 2}
+          .bento > .l4{grid-column:span 4}
+        }
+        .bt{padding:14px}
+        .bt-ent{display:flex;align-items:center;gap:7px;margin-bottom:10px;min-height:20px}
+        .bt-t{font-size:10.5px;font-weight:800;letter-spacing:1px;color:${C.text3};
+          text-transform:uppercase;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+        .bt-ent .past{margin-left:auto}
+        .past{font-size:10px;font-weight:700;padding:3px 8px;border-radius:999px;
+          white-space:nowrap;border:1px solid transparent;flex-shrink:0}
+        .past-neutre{color:${C.text3};background:${C.card2};border-color:${C.border}}
+        .past-or{color:${C.gold};background:rgba(${GOLD_RGB},.13);
+          border-color:rgba(${GOLD_RGB},.3)}
+        .past-rouge{color:${C.red};background:rgba(255,69,58,.1);
+          border-color:rgba(255,69,58,.26)}
+
+        /* La rangee des sept jours. */
+        .sj{display:grid;grid-template-columns:repeat(7,1fr);gap:5px}
+        .sj-j{display:flex;flex-direction:column;align-items:center;gap:4px;
+          background:none;border:none;padding:0;cursor:pointer;font-family:inherit}
+        .sj-l{font-size:9.5px;color:${C.text4};font-weight:700}
+        .sj-p{width:100%;aspect-ratio:1;max-height:34px;border-radius:50%;
+          display:flex;align-items:center;justify-content:center;
+          border:1.5px solid ${C.border};background:${C.card2};color:${ON_GOLD};
+          transition:background .2s var(--spring), border-color .2s, transform .2s}
+        .sj-j.ok .sj-p{background:${C.gold};border-color:${C.gold}}
+        .sj-j.rate .sj-p{border-color:rgba(255,69,58,.4);background:rgba(255,69,58,.07)}
+        .sj-j.ici .sj-p{box-shadow:0 0 0 2px rgba(${GOLD_RGB},.35)}
+        .sj-j.ici .sj-l{color:${C.gold}}
+
+        /* La frise des jalons d'une serie. */
+        .frise{margin-top:12px}
+        .frise-rail{height:4px;border-radius:2px;background:rgba(255,255,255,.07);
+          overflow:hidden}
+        .frise-rail i{display:block;height:100%;border-radius:2px;
+          background:linear-gradient(90deg, rgba(${GOLD_RGB},.5), ${C.gold});
+          transition:width .8s cubic-bezier(.2,.8,.2,1)}
+        .frise-pts{position:relative;height:16px;margin-top:5px}
+        .frise-p{position:absolute;transform:translateX(-50%);font-size:9.5px;
+          color:${C.text4};font-weight:700;white-space:nowrap}
+        .frise-p.on{color:${C.gold}}
+        .frise-dit{font-size:11px;color:${C.text3};margin-top:4px;line-height:1.45}
+        .frise-dit b{color:${C.text2}}
+
+        /* Le verre : le niveau monte en une seconde a l'ouverture, pour
+           qu'on le VOIE se remplir au lieu de le trouver deja plein. */
+        .verre-eau{transition:y 1s cubic-bezier(.3,.9,.3,1)}
+        .bt-verre{display:flex;align-items:center;gap:12px}
+        .bt-verre b{font-size:22px;font-weight:800;letter-spacing:-.6px;
+          display:block;line-height:1.1}
+        .bt-verre span{font-size:11px;color:${C.text4}}
+
+        .bt-gros{font-size:30px;font-weight:800;letter-spacing:-1.2px;line-height:1}
+        .bt-sous{font-size:11px;color:${C.text4};margin-top:3px;line-height:1.45}
+
         .sec-ent{display:flex;align-items:flex-start;justify-content:space-between;gap:12px}
         .verdict{flex-shrink:0;margin-top:3px;font-size:11px;font-weight:700;
           padding:5px 11px;border-radius:999px;white-space:nowrap;
@@ -2459,9 +2557,139 @@ const BlocRoutine = ({quoi, contenu}) => {
 // ═══════════════════════════════════════════════════════════════════════════════
 // TODAY
 // ═══════════════════════════════════════════════════════════════════════════════
+// ═══════════════════════════════════════════════════════════════════════════
+// LES BRIQUES DE L'ACCUEIL — reprises de la vidéo que Nour a envoyée
+// ═══════════════════════════════════════════════════════════════════════════
+// Sa remarque, le 17 décembre : « son app est bien remplie, je veux que la
+// mienne soit bien remplie visuellement, satisfaisante ». L'accueil de Growth
+// était une liste : un chiffre, une ligne de tâches, quatre petites cases.
+// Le planner de la vidéo est une MOSAÏQUE : des cartes de tailles
+// différentes, chacune un objet complet avec son icône, son titre, ses
+// pastilles d'état et son visuel propre.
+//
+// Ce qui a été repris, et transposé au noir et or (sa charte passe avant la
+// référence — DESIGN.md) :
+//   — la mosaïque à deux colonnes, avec des cartes qui s'étendent ;
+//   — les pastilles d'état en haut à droite de chaque carte ;
+//   — la rangée de sept jours à cocher (« /7 days this week ») ;
+//   — le médaillon de série et la frise des jalons (1j · 3j · 7j · 14j…) ;
+//   — le VERRE QUI SE REMPLIT. Dans la vidéo c'est l'eau, parce qu'elle a
+//     une habitude « boire de l'eau ». Nour n'en a pas ; sa mesure qui monte
+//     au fil de la journée, ce sont les PAS. Le verre est donc rempli par
+//     les pas, et c'est le même objet : une quantité qui monte vers un but,
+//     qu'on lit d'un coup d'oeil sans lire un chiffre.
+
+// Les buts du jour. Dix mille pas est le repère commun ; sept heures et
+// demie est la nuit que Nour visait quand il la notait à la main.
+const BUT_PAS = 10000;
+const BUT_NUIT = 7.5;
+
+const Pastille = ({ children, ton = "neutre" }) => (
+  <span className={`past past-${ton}`}>{children}</span>
+);
+
+// Les sept jours de la semaine en cours pour UNE habitude. Lundi en premier,
+// comme partout dans l'app depuis le 7 décembre.
+const LETTRES_SEM = ["L", "M", "M", "J", "V", "S", "D"];
+const SemaineJalons = ({ habit, completions, jour, onJour }) => {
+  const jours = semaineDe(jour);
+  const today = todayStr();
+  return (
+    <div className="sj">
+      {jours.map((d, i) => {
+        const du = habit ? countsOn(habit, d, completions) : false;
+        const fait = habit && !!((completions?.[d] || {})[habit.id]);
+        const futur = d > today;
+        const etat = fait ? "ok" : futur || !du ? "vide" : "rate";
+        return (
+          <button key={d} className={`sj-j ${etat} ${d === jour ? "ici" : ""}`}
+            onClick={() => onJour && onJour(d)} aria-label={`${fmtShort(d)} — ${fait ? "fait" : futur ? "à venir" : "manqué"}`}>
+            <span className="sj-l">{LETTRES_SEM[i]}</span>
+            <span className="sj-p">{fait && <Icon name="check" size={11} stroke={3.4}/>}</span>
+          </button>
+        );
+      })}
+    </div>
+  );
+};
+
+// La frise des jalons d'une série. Reprise telle quelle de la vidéo
+// (« 1d 3d 7d 14d 30d 90d · Next medal at 7 days ») : elle transforme un
+// compteur, qui ne dit rien, en un chemin avec une prochaine étape.
+const JALONS = [1, 3, 7, 14, 30, 90];
+const FriseJalons = ({ jours }) => {
+  const suivant = JALONS.find(j => j > jours);
+  const der = JALONS[JALONS.length - 1];
+  const pos = (j) => (Math.log(j + 1) / Math.log(der + 1)) * 100;
+  const avance = Math.min(100, pos(Math.max(0, jours)));
+  return (
+    <div className="frise">
+      <div className="frise-rail"><i style={{width:`${avance}%`}}/></div>
+      <div className="frise-pts">
+        {JALONS.map(j => (
+          <span key={j} className={`frise-p ${jours >= j ? "on" : ""}`}
+                style={{left:`${pos(j)}%`}}>{j}j</span>
+        ))}
+      </div>
+      <div className="frise-dit">
+        {suivant
+          ? <>Prochaine médaille à <b>{suivant} jour{suivant > 1 ? "s" : ""}</b> — encore {suivant - jours}.</>
+          : <>Tous les jalons franchis.</>}
+      </div>
+    </div>
+  );
+};
+
+// LE VERRE. Un contenant qui se remplit : c'est le seul objet de la vidéo qui
+// donne envie de revenir dans la journée, parce qu'on voit le niveau monter.
+const Verre = ({ part, haut = 88 }) => {
+  const id = useId();
+  const p = Math.max(0, Math.min(1, part || 0));
+  const H = 100, W = 58, lip = 6;
+  const niveau = H - lip - (H - lip * 2) * p;
+  return (
+    <svg viewBox={`0 0 ${W} ${H}`} style={{height:haut,width:"auto",display:"block"}}>
+      <defs>
+        <linearGradient id={`v${id}`} x1="0" y1="0" x2="0" y2="1">
+          <stop offset="0%" stopColor={C.gold} stopOpacity=".95"/>
+          <stop offset="100%" stopColor={C.gold} stopOpacity=".45"/>
+        </linearGradient>
+        <clipPath id={`c${id}`}>
+          <path d="M9 4 h40 l-5 90 a3 3 0 0 1 -3 3 h-24 a3 3 0 0 1 -3 -3 z"/>
+        </clipPath>
+      </defs>
+      <g clipPath={`url(#c${id})`}>
+        <rect x="0" y="0" width={W} height={H} fill="rgba(255,255,255,.035)"/>
+        <rect className="verre-eau" x="0" y={niveau} width={W} height={H} fill={`url(#v${id})`}/>
+      </g>
+      <path d="M9 4 h40 l-5 90 a3 3 0 0 1 -3 3 h-24 a3 3 0 0 1 -3 -3 z"
+            fill="none" stroke="rgba(255,255,255,.18)" strokeWidth="1.6"/>
+    </svg>
+  );
+};
+
 function TodayTab({habits,completions,toggle,activeDayKey,setActiveDayKey,score,body,tasks,setTasks,workSess,persRoutines,setPersRoutines,health,streaks,setStreaks,setTab}) {
   const [viewDay, setViewDay] = useState(activeDayKey);
   const today = todayStr();
+  // Les cinq prières : l'habitude elle-même, et la semaine en cours. On
+  // nomme l'habitude, pas le bloc spirituel — « 2 sur 20 » ne désigne rien.
+  const hPriere = useMemo(
+    () => (habits || []).find(h => /^\s*5\s*pri[eè]res?/i.test(h.label || "")),
+    [habits]);
+  const priSem = useMemo(() => {
+    if (!hPriere) return { faites:0, dues:0, rates:0 };
+    let faites = 0, dues = 0, rates = 0;
+    for (const d of semaineDe(viewDay)) {
+      if (!countsOn(hPriere, d, completions)) continue;
+      dues++;
+      if ((completions?.[d] || {})[hPriere.id]) faites++;
+      else if (d <= today) rates++;
+    }
+    return { faites, dues, rates };
+  }, [hPriere, completions, viewDay, today]);
+
+  const pasDuJour  = (health || {})[viewDay]?.steps ?? null;
+  const nuitDuJour = sommeilH(viewDay, health, body);
   useEffect(()=>{ setViewDay(activeDayKey); }, [activeDayKey]);
 
   const [closeModal, setCloseModal] = useState(false);
@@ -2753,23 +2981,10 @@ function TodayTab({habits,completions,toggle,activeDayKey,setActiveDayKey,score,
                 ) : null}
               </div>
 
-              {/* Ce qu'a mesuré la montre, en une ligne. Rien ne s'affiche
-                  tant qu'aucune mesure n'est arrivée pour ce jour-là. */}
-              {(() => {
-                const m = (health || {})[viewDay];
-                const nuitOk = nuitFiable(m);
-                if (!m || (!nuitOk && m.steps == null)) return null;
-                const mh = nuitOk ? Math.floor(m.sleepMin/60) : null;
-                const mm = nuitOk ? m.sleepMin % 60 : null;
-                return (
-                  <div className="hero-watch" style={{color:encre2}}>
-                    <Icon name="activity" size={12}/>
-                    {nuitOk && <span>{mh} h {String(mm).padStart(2,"0")} dormi</span>}
-                    {m.steps != null && <span>{Math.round(m.steps).toLocaleString("fr-FR")} pas</span>}
-                    {m.restingHr != null && <span>{Math.round(m.restingHr)} bpm</span>}
-                  </div>
-                );
-              })()}
+              {/* La ligne de la montre a quitte le heros le 17 decembre :
+                  les cartes « Pas » et « Nuit » de la mosaique, juste en
+                  dessous, disent la meme chose en mieux. Deux fois la meme
+                  donnee sur un ecran, c'est une de trop. */}
             </div>
           </div>
         );
@@ -2792,15 +3007,87 @@ function TodayTab({habits,completions,toggle,activeDayKey,setActiveDayKey,score,
       {/* Morning/Evening routines render ONLY as popups (handleSetWake / handleSetBed
           → routineModal). No inline section in Today, by design. */}
 
-      {/* Score stats — hero metric cards. In preview mode these reflect liveSc
-          (simulated), not the persisted score. A small "Aperçu" tag identifies
-          the simulated values so the user is never confused. */}
-      {workMin > 0 && (
-        <Card style={{padding:12,textAlign:"center"}}>
-          <div style={{fontSize:18,fontWeight:700,color:C.gold,letterSpacing:-0.4}}>{fmtMin(workMin)}</div>
-          <div style={{fontSize:11,color:C.text4,fontWeight:500,marginTop:2}}>Focus aujourd'hui</div>
+      {/* ── LA MOSAÏQUE ────────────────────────────────────────────────────
+          Ce que Nour voulait en montrant la vidéo : un écran REMPLI, où
+          chaque chose est un objet avec sa forme propre, au lieu d'une liste
+          de lignes grises. Deux colonnes, et une carte prend la largeur
+          quand son contenu la demande. */}
+      <div className="bento">
+
+        {/* LES CINQ PRIÈRES, en haut et sur toute la largeur. C'est sa
+            priorité numéro un, et elle était noyée dans « Spiritual 2/5 ».
+            La rangée des sept jours est reprise de la vidéo : on voit la
+            semaine d'un coup, et on touche un jour pour y aller. */}
+        {hPriere && (
+          <Card className="bt l2">
+            <div className="bt-ent">
+              <Icon name="moon" size={13} color={C.gold}/>
+              <span className="bt-t">Les cinq prières</span>
+              <Pastille ton={priSem.faites === priSem.dues && priSem.dues > 0 ? "or"
+                           : priSem.rates > 0 ? "rouge" : "neutre"}>
+                {priSem.faites}/{priSem.dues || 7} cette semaine
+              </Pastille>
+            </div>
+            <SemaineJalons habit={hPriere} completions={completions}
+                           jour={viewDay} onJour={setViewDay}/>
+          </Card>
+        )}
+
+        {/* LA SÉRIE, avec sa frise de jalons. */}
+        <div className="l2">
+          <AbstinenceCard streaks={streaks} setStreaks={setStreaks} jour={viewDay}/>
+        </div>
+
+        {/* LE VERRE. Dans la vidéo il se remplit d'eau parce qu'elle a une
+            habitude « boire de l'eau » ; Nour n'en a pas. Sa mesure qui monte
+            au fil de la journée, ce sont les pas — c'est donc elle qui
+            remplit le verre. Même objet, même plaisir : un niveau qui monte. */}
+        <Card className="bt">
+          <div className="bt-ent">
+            <Icon name="activity" size={13} color={C.gold}/>
+            <span className="bt-t">Pas</span>
+            {pasDuJour != null && pasDuJour >= BUT_PAS && <Pastille ton="or">dépassé</Pastille>}
+          </div>
+          <div className="bt-verre">
+            <Verre part={pasDuJour == null ? 0 : pasDuJour / BUT_PAS}/>
+            <div>
+              <b style={{color: pasDuJour == null ? C.text4 : C.text}}>
+                {pasDuJour == null ? "—" : Math.round(pasDuJour).toLocaleString("fr-FR")}
+              </b>
+              <span>{pasDuJour == null ? "rien reçu" : `sur ${BUT_PAS.toLocaleString("fr-FR")}`}</span>
+            </div>
+          </div>
         </Card>
-      )}
+
+        {/* LA NUIT. Pas de verre ici : une nuit ne se remplit pas pendant la
+            journée, elle est déjà jouée. Un chiffre et un but. */}
+        <Card className="bt">
+          <div className="bt-ent">
+            <Icon name="bed" size={13} color={C.gold}/>
+            <span className="bt-t">Nuit</span>
+          </div>
+          <div className="bt-gros" style={{color: nuitDuJour == null ? C.text4 : C.text}}>
+            {nuitDuJour == null ? "—" : `${Math.floor(nuitDuJour)} h ${String(Math.round((nuitDuJour % 1) * 60)).padStart(2, "0")}`}
+          </div>
+          <div className="jauge" style={{marginTop:10}}>
+            <span style={{width:`${Math.round(Math.min(1, (nuitDuJour || 0) / BUT_NUIT) * 100)}%`}}/>
+          </div>
+          <div className="bt-sous">
+            {nuitDuJour == null ? "À noter le soir, en deux taps." : `but ${BUT_NUIT} h`}
+          </div>
+        </Card>
+
+        {workMin > 0 && (
+          <Card className="bt l2">
+            <div className="bt-ent">
+              <Icon name="briefcase" size={13} color={C.gold}/>
+              <span className="bt-t">Travail profond</span>
+              <Pastille ton="or">aujourd'hui</Pastille>
+            </div>
+            <div className="bt-gros" style={{color:C.gold}}>{fmtMin(workMin)}</div>
+          </Card>
+        )}
+      </div>
 
       {/* Today's tasks */}
       {dayTasks.length > 0 && (
@@ -2884,6 +3171,26 @@ function TodayTab({habits,completions,toggle,activeDayKey,setActiveDayKey,score,
                 <div style={{width:`${pct}%`,height:"100%",background:c.color,borderRadius:99,transition:"width .5s var(--spring)",boxShadow:`0 0 8px ${c.color}66`}}/>
               </div>
             </button>
+            {isCollapsed && hs.length > 0 && (
+              <div className="cat-apercu">
+                {hs.slice(0, 4).map(h => {
+                  const ok = !!effectiveComp[h.id];
+                  return (
+                    <button key={h.id} className={`ca-l ${ok ? "ok" : ""}`}
+                      onClick={(e)=>{ e.stopPropagation(); toggle(h.id, viewDay); }}
+                      aria-label={`${h.label} — ${ok ? "fait" : "à faire"}`}>
+                      <span className="ca-p">{ok && <Icon name="check" size={10} stroke={3.6}/>}</span>
+                      <span className="ca-n">{h.label}</span>
+                    </button>
+                  );
+                })}
+                {hs.length > 4 && (
+                  <button className="ca-plus" onClick={()=>toggleCat(cat)}>
+                    + {hs.length - 4} autre{hs.length - 4 > 1 ? "s" : ""}
+                  </button>
+                )}
+              </div>
+            )}
             {!isCollapsed && (
               <div style={{display:"flex",flexDirection:"column",gap:7,animation:"fadeIn .25s cubic-bezier(.2,.8,.2,1)"}}>
                 {hs.map(h=>{
@@ -2937,12 +3244,6 @@ function TodayTab({habits,completions,toggle,activeDayKey,setActiveDayKey,score,
       })}
       </div>
 
-      {/* Le compteur d'abstinence. Il est ici, sous les routines, et pas dans
-          un onglet à part : une série ne vit que si on la voit tous les jours
-          sans aller la chercher. */}
-      <div style={{marginTop:14}}>
-        <AbstinenceCard streaks={streaks} setStreaks={setStreaks} jour={viewDay}/>
-      </div>
 
       {/* (Evening routine inline section removed — popup only.) */}
 
@@ -7878,13 +8179,13 @@ const AbstinenceCard = ({ streaks, setStreaks, jour }) => {
                   : <>record <b style={{color:C.text2}}>{a.record} j</b>
                      {a.ruptures > 0 && <> · {a.ruptures} rupture{a.ruptures > 1 ? "s" : ""}</>}</>}
             </div>
-            {/* La barre vers le record : le seul repère qui compte quand on
-                est en cours de série. Pleine = on est au sommet. */}
-            {a.record > 0 && (
-              <div className="jauge" style={{marginTop:14}}>
-                <span style={{width:`${Math.round(Math.min(1, a.actuelle / a.record) * 100)}%`}}/>
-              </div>
-            )}
+            {/* LA FRISE DES JALONS, reprise de la vidéo (« 1d 3d 7d 14d 30d
+                90d · Next medal at 7 days »). Elle remplace la barre vers le
+                record, qui était trompeuse au début : à 1 jour avec un record
+                de 1, elle était PLEINE — on avait l'air arrivé alors qu'on
+                commence. Un chemin avec une prochaine étape dit la vérité et
+                donne quelque chose à viser. */}
+            <FriseJalons jours={chuteAujourdhui ? 0 : a.actuelle}/>
             {!chuteAujourdhui && (
               <button onClick={craque} style={{
                 marginTop:14,width:"100%",padding:"11px 0",borderRadius:R.sm,
@@ -7967,7 +8268,67 @@ function MeTab(props) {
   if (section === "finance") return <FinanceSection back={()=>setSection("hub")} {...props}/>;
   if (section === "securite") return <SecuriteSection back={()=>setSection("hub")}/>;
   if (section === "notifs") return <NotificationsSection back={()=>setSection("hub")}/>;
+  if (section === "sante") return <SanteSection back={()=>setSection("hub")} {...props}/>;
   return null;
+}
+
+// ═══ SANTÉ : ce que la montre a envoyé, jour par jour ════════════════════
+// Nour, le 17 décembre : « même les pas n'étaient pas cohérents, c'était
+// beaucoup trop, et même le sommeil trop par rapport à ce qui était
+// réellement ». Il a raison, et il ne pouvait pas le vérifier : les chiffres
+// s'affichaient dans l'application sans jamais dire d'où ils venaient.
+//
+// Cet écran montre la matière brute, avec ce que Growth en a fait : retenu,
+// ou écarté, et pourquoi. C'est la seule façon honnête de répondre à « es-tu
+// sûr que ça va bien tracker » — il compare avec l'app Santé, et on voit.
+function SanteSection({ back, health, body }) {
+  const H = health || {};
+  const jours = Object.keys(H).sort().reverse().slice(0, 14);
+  return (
+    <div style={{display:"flex",flexDirection:"column",gap:14,animation:"fadeIn .3s"}}>
+      <BackBtn back={back} title="Santé"/>
+      <Card>
+        <div style={{fontSize:12.5,color:C.text2,lineHeight:1.6}}>
+          Ce que ta montre a envoyé, tel quel. Compare avec l'app Santé : si une
+          ligne ne correspond pas, c'est l'envoi qui est en cause, pas le calcul.
+        </div>
+      </Card>
+
+      {jours.length === 0 ? (
+        <Card><div style={{fontSize:13,color:C.text3}}>Rien reçu pour l'instant.</div></Card>
+      ) : (
+        <Card>
+          {jours.map(d => {
+            const m = H[d] || {};
+            const ok = nuitFiable(m);
+            const manuel = Number((body || {})[d]?.sleep) || null;
+            return (
+              <div key={d} className="sante-l">
+                <span className="sante-d">{fmtShort(d)}</span>
+                <span className="sante-v">
+                  {m.steps != null ? `${Math.round(m.steps).toLocaleString("fr-FR")} pas` : "— pas"}
+                </span>
+                <span className="sante-v" style={{color: ok ? C.text2 : C.text4}}>
+                  {ok ? `${Math.floor(m.sleepMin / 60)} h ${String(m.sleepMin % 60).padStart(2, "0")}`
+                      : manuel ? `${manuel} h (noté)` : "—"}
+                </span>
+                {!ok && m.sleepMin != null && (
+                  <span className="sante-ko" title={m.pourquoiDouteux || "nuit invraisemblable"}>
+                    écartée
+                  </span>
+                )}
+              </div>
+            );
+          })}
+          <div className="soir-pied">
+            Une nuit « écartée » reste enregistrée : elle est seulement laissée
+            de côté dans les calculs, parce qu'elle sort de ce qu'une nuit peut
+            durer. Elle revient d'elle-même si on sait la relire un jour.
+          </div>
+        </Card>
+      )}
+    </div>
+  );
 }
 
 function MeHub({setSection, habits, goals, profile, workSess, notes, finance}) {
@@ -7982,6 +8343,7 @@ function MeHub({setSection, habits, goals, profile, workSess, notes, finance}) {
     {id:"profile",  icon:"user",      title:"Profil",    sub:profile.age?`${profile.age} ans · ${profile.weight||"?"}kg`:"À compléter", color:C.text2},
     {id:"goals",    icon:"target",    title:"Objectifs 2026", sub:`${goals.length} objectif${goals.length>1?"s":""} définis`, color:C.gold},
     {id:"notifs",   icon:"alert",     title:"Notifications", sub:"Rappels du matin et du soir", color:C.gold},
+    {id:"sante",    icon:"activity",  title:"Santé",     sub:"Ce que la montre a envoyé", color:C.text2},
     {id:"securite", icon:"shield",    title:"Sécurité",  sub:"Code d'accès et Face ID", color:C.text2},
   ];
   return (

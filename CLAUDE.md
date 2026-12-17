@@ -576,6 +576,60 @@ affiche les six destinations (`TABS` pour le côté, `TABS_BAS` pour le bas).
 Les cinq pastilles tiennent à 58 px sur un iPhone mini : 5×58 + 4×8 + 2×12 =
 346 px. Une sixième destination quotidienne redemanderait du rognage.
 
+## L'accueil : une mosaïque, pas une liste (17 décembre 2026)
+
+« J'ai vu aucune différence sur le UI » — et il avait raison : la refonte du
+17 décembre avait porté sur Analyse et Jardin, pas sur l'accueil, la page
+qu'il ouvre dix fois par jour. Elle était une LISTE : un chiffre, une ligne
+de tâches, cinq cases grises portant un ratio et une barre.
+
+Ce qui a été repris du planner de la vidéo (`growth-video-reference` en
+mémoire), transposé au noir et or — sa charte passe avant la référence :
+
+- **La mosaïque** (`.bento`) : deux colonnes, et une carte prend la largeur
+  (`.l2`) quand son contenu la demande. C'est ce qui remplit l'écran sans
+  l'allonger : la même matière sur deux colonnes tient sur moitié moins de
+  hauteur.
+- **Les cinq prières en haut**, sur toute la largeur, avec la rangée des
+  sept jours (`SemaineJalons`, reprise de « /7 days this week »). C'est sa
+  priorité numéro un et elle était noyée dans « Spiritual 2/5 ».
+- **La frise des jalons** (`FriseJalons` : 1j · 3j · 7j · 14j · 30j · 90j)
+  sur la série. Elle remplace la barre vers le record, qui était trompeuse
+  au début : à 1 jour avec un record de 1, elle était PLEINE. Un chemin avec
+  une prochaine étape dit la vérité et donne quelque chose à viser.
+- **Le verre** (`Verre`). Dans la vidéo il se remplit d'eau parce qu'elle a
+  une habitude « boire de l'eau » ; Nour n'en a pas. Sa mesure qui monte au
+  fil de la journée, ce sont les PAS — c'est donc elle qui remplit le verre.
+  Même objet, même plaisir : un niveau qui monte. Le niveau est animé en une
+  seconde à l'ouverture, pour qu'on le VOIE monter au lieu de le trouver
+  déjà plein.
+- **Les habitudes dans la case repliée** (`.cat-apercu`), cochables sur
+  place. Les cinq cases de domaine étaient la partie la plus pauvre de la
+  page ; elles montrent maintenant leur liste, comme chaque carte de la
+  vidéo montre la sienne. Le tap sur une ligne coche (`stopPropagation`),
+  le tap sur l'en-tête ouvre la case.
+
+La ligne de la montre sous le héros a été retirée : les cartes « Pas » et
+« Nuit », juste en dessous, disent la même chose en mieux.
+
+## Santé : montrer la matière brute (Moi → Santé)
+
+« Même les pas n'étaient pas cohérents, c'était beaucoup trop, et même le
+sommeil trop par rapport à ce qui était réellement. » Il avait raison, et il
+ne pouvait pas le vérifier : les chiffres s'affichaient sans jamais dire d'où
+ils venaient. `SanteSection` montre les quatorze derniers jours reçus, avec
+ce que Growth en a fait — retenu, ou écarté, et pourquoi. C'est la seule
+façon honnête de répondre à « es-tu sûr que ça va bien tracker » : il compare
+avec l'app Santé, et on voit.
+
+**La fenêtre d'une nuit sans horodatage est passée de 3 h – 14 h à
+4 h – 10 h** (`NUIT_MIN` / `NUIT_MAX`, et les mêmes bornes dans
+`api/health.js`). Les deux erreurs existent et viennent de la même cause —
+des durées sans dates : une nuit coupée en deux donne 3 h 06, deux nuits
+additionnées ou « au lit » compté comme dormi donne 10 h 55. Une nuit
+**horodatée** (Health Auto Export) n'est jamais filtrée : on sait quand elle
+commence et quand elle finit, donc il n'y a rien à deviner.
+
 ## La page Analyse : l'ordre, et pourquoi
 
 Refondue le 17 décembre 2026. Elle faisait **onze écrans** (mesuré :

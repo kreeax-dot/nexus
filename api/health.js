@@ -528,8 +528,11 @@ export default async function handler(req, res) {
   const horodate = !!(sleep?.start && sleep?.end);
   let douteux = false, pourquoiDouteux = null;
   if (sleepMin != null && !horodate) {
-    if (sleepMin < 180)      { douteux = true; pourquoiDouteux = "moins de trois heures, probablement un bout de nuit"; }
-    else if (sleepMin > 840) { douteux = true; pourquoiDouteux = "plus de quatorze heures, probablement plusieurs nuits additionnées"; }
+    // Mêmes bornes que nuitFiable() côté application : 4 h – 10 h. Elles ne
+    // valent QUE pour une nuit sans horodatage ; une nuit horodatée passe
+    // toujours, parce qu'on sait exactement ce qu'elle couvre.
+    if (sleepMin < 240)      { douteux = true; pourquoiDouteux = "moins de quatre heures, probablement un bout de nuit"; }
+    else if (sleepMin > 600) { douteux = true; pourquoiDouteux = "plus de dix heures, probablement deux nuits additionnées ou du temps au lit compté comme dormi"; }
     else if (sleep && sleep.sessions > 1 && sleep.samples < 6) {
       douteux = true; pourquoiDouteux = "la nuit a été coupée et il reste trop peu d'échantillons";
     }
