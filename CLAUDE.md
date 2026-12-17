@@ -532,6 +532,38 @@ Quatre décisions à ne pas défaire :
   2026 : Spiritual 34/40 (Fleur), Sport en jachère après être monté à 38,
   Health 1 (record 24), Discipline 0 (record 9), Business libre.
 
+### Rendre l'évolution visible (17 décembre 2026)
+
+« C'est bien parti mais je clique rarement dessus, ça ne me captive pas, je
+ne sens pas l'évolution. » Il avait raison, et la cause était simple : la
+page ne montrait que l'ÉTAT DU JOUR. Un palier bouge une fois tous les huit
+jours ; entre les deux, l'écran était rigoureusement identique. Quatre
+ajouts, et chacun répond à un manque précis :
+
+- **Une jauge sous chaque plante** (`parcelle-jauge`) et « 5 vers Pousse ».
+  « Germe » tout seul ne dit pas si on est au début du germe ou à un point
+  de la pousse.
+- **« Encore jouable ce soir »** : les domaines qui peuvent encore gagner
+  leur point aujourd'hui, avec le nombre d'habitudes qui manquent
+  (`manqueJour`, qui existait déjà et ne servait que dans la fiche). C'est
+  la seule chose qui donne une raison de rouvrir la page avant minuit.
+- **« La croissance »** : les cinq plantes **additionnées**, une seule ligne
+  d'or sur tous les jours suivis, avec la variation sur trente jours. Une
+  ligne par domaine avait été essayée : trois des cinq domaines partagent le
+  même gris dans `CATS` et deux l'or, donc la légende était illisible — et
+  DESIGN.md ne veut qu'un accent. Le détail d'un domaine vit dans sa fiche,
+  avec ses paliers en traits horizontaux (là, ils ont un sens ; sous un
+  total qui monte à deux cents, non).
+- **Les médailles** (`medaillesDe`) : dix jalons calculés sur les données
+  existantes, rien n'est stocké. L'important n'est pas celles qui sont
+  gagnées, c'est **la prochaine** — celle dont il reste proportionnellement
+  le moins à faire, avec sa jauge. Un jeton déjà gagné ne motive personne.
+  Elles sont **touchables** : `title` ne s'affiche jamais sur un téléphone.
+
+`e.trace` garde `[date, points]` par jour suivi. Les traces des cinq
+domaines n'ont pas la même longueur (un domaine né plus tard en a moins) :
+on les aligne **par la fin**, c'est-à-dire sur aujourd'hui.
+
 Le ciel suit la **moyenne des sept derniers jours** (jour actif compris, donc
 il s'éclaircit à mesure qu'on coche) : c'est ce que Nour a demandé, et c'est
 la bonne échelle — une journée ratée ne doit pas effacer une semaine gagnée.
@@ -543,6 +575,60 @@ où l'on cherche son avatar. Il est masqué ≥ 980 px, où la barre latérale
 affiche les six destinations (`TABS` pour le côté, `TABS_BAS` pour le bas).
 Les cinq pastilles tiennent à 58 px sur un iPhone mini : 5×58 + 4×8 + 2×12 =
 346 px. Une sixième destination quotidienne redemanderait du rognage.
+
+## La page Analyse : l'ordre, et pourquoi
+
+Refondue le 17 décembre 2026. Elle faisait **onze écrans** (mesuré :
+8 816 px sur un iPhone) ; elle en fait **2,4**. Tout ce qu'elle disait était
+juste — et c'était le problème. Nour a écrit « je n'ai ni review hebdomadaire
+ni mensuelle » alors que le récap existait depuis dix jours : il arrivait au
+deuxième écran, sous le héros du mois, et il ne l'a jamais vu.
+
+L'ordre, et il ne faut pas le défaire :
+
+1. **« Ta semaine » / « Ton mois »** — la revue, avec un verdict en deux mots
+   et les **conseils**. C'est la réponse à « comment je vais ».
+2. **« Tes soirs »** — les cinq notes dans la durée et ses debriefs
+   relisibles. Sa question, mot pour mot : « tous les soirs je donne des
+   analyses de la journée, je ne sais pas où elles partent ». Elles partaient
+   dans `journal` et plus personne ne les relisait. Un rituel qui ne rend
+   rien s'arrête, et ce n'est pas de la paresse.
+3. **« Tes tâches »** — trois chiffres et la plus vieille qui traîne.
+4. **« Ce que je remarque »** — le moteur de liens.
+5. **« Le détail du mois »**, replié — calendrier, habitudes, comparaison.
+
+`periodeDe(echelle, recul, ancre)` calcule la période à **un seul endroit**,
+dans `AnalyseTab`, et la passe au récap, aux soirs, aux tâches et aux
+conseils. Deux calculs séparés, ce sont deux semaines différentes sur la même
+page, et plus personne ne sait laquelle il lit.
+
+## Les conseils : calculés, pas écrits par une IA
+
+`conseilsDu()` rend **trois conseils au plus**. Déterministes, locaux,
+gratuits, donc affichés à chaque ouverture. Une IA aurait pu les écrire ;
+elle aurait aussi pu inventer un chiffre, et elle aurait coûté un quota.
+
+**Leur ordre suit la hiérarchie de Nour (`PROFIL_NOUR`), pas l'amplitude des
+écarts.** Une prière manquée passe devant un score de sport en hausse,
+toujours. `PILIERS` fait la correspondance entre ses habitudes réelles et les
+trois piliers : les prières (`5 Prières`, `Réveil Fajr`, `1 Verset`,
+`Dhikr`…), l'abstinence (`No D`), l'action (`1h Work, Actions Concrètes`).
+
+Trois choses à ne pas défaire :
+
+- **Le conseil des prières nomme l'habitude « 5 Prières », pas le bloc.**
+  Une première version additionnait les cinq habitudes spirituelles et
+  affichait « 10 manquées sur 20 » : un chiffre qui ne désigne rien.
+- **Il ne propose jamais la posture ni la récitation** tant qu'il en manque.
+  C'est son échelle, dans ses mots : n'en rater aucune → toutes à l'heure →
+  seulement ensuite la qualité.
+- **`ruptureEtPrieres()`** croise la série d'abstinence et les prières sur
+  **90 jours** — volontairement plus large que la période affichée, parce
+  qu'une semaine où tout est tombé n'offre aucun jour sans rupture à quoi
+  comparer. Cinq jours exigés de chaque côté, quinze points d'écart minimum.
+  En deçà ce n'est pas un motif, c'est du bruit. C'est la question que Nour
+  pose lui-même (« la masturbation je sais que ça joue beaucoup ») : on y
+  répond avec ses jours, pas avec une opinion.
 
 ## Les analyses : « Ce que je remarque »
 
@@ -720,6 +806,41 @@ replié — **jamais barrées au milieu des autres** : une liste pleine de ligne
 barrées pousse à supprimer, donc à perdre l'historique. Le barré a aussi été
 retiré des routines en pause.
 
+## Le sommeil : pourquoi dix nuits étaient fausses
+
+Constaté le 17 décembre 2026 en relisant la base. Le raccourci tournait bien
+— six jours entre le 6 et le 15 — mais le sommeil était faux sans que rien
+ne le dise : **1 h 48 le 11 décembre, 3 h 06 le 14, 10 h 55 le 15**.
+
+La cause n'est pas un réglage : **le raccourci envoie des DURÉES SANS
+DATES** (« 4:00 », « 7:15:00 »…). Rien ne dit à quelle nuit un échantillon
+appartient. Quand Apple Santé coupe une nuit en deux par un marqueur « au
+lit », `parseSleepListes` ne retient que la dernière session — c'est-à-dire
+la fin de la nuit. Aucun réglage dans Raccourcis ne corrige ça.
+
+Trois réponses, et il faut les trois :
+
+1. **On ne devine pas.** Une nuit sans horodatage dont le total sort de
+   `NUIT_MIN`–`NUIT_MAX` (3 h – 14 h) est écartée **à la lecture**, par
+   `nuitFiable()`. Rien n'est détruit : la nuit reste entière en base avec
+   son brut, et le jour où on saura la relire elle revient toute seule.
+   Le serveur marque en plus `douteux` à l'écriture, avec la raison.
+   **Tout ce qui lit une nuit de la montre doit passer par `nuitFiable`** —
+   l'accueil et l'agent IA affichaient « 1 h 48 dormi » sans sourciller.
+2. **Health Auto Export.** `/api/health` lit maintenant son JSON
+   (`lireHealthAutoExport`) : des mesures horodatées, postées toutes seules,
+   sans Raccourcis. Le lecteur est **volontairement tolérant** — le format
+   exact n'est pas documenté publiquement — et conserve le brut dans `raw` :
+   un seul envoi réel suffira à finir le travail, sans qu'aucune nuit ait
+   été perdue entre-temps.
+3. **La saisie à la main revient**, dans le rituel du soir (`ChoixNuit`,
+   carte « Ta nuit »). Depuis le 6 décembre il n'y avait plus AUCUN moyen de
+   noter une nuit : la carte Sommeil avait quitté l'accueil et la montre
+   devait prendre le relais. Deux taps, à la demi-heure près, là où Nour est
+   déjà tous les soirs. Écrit dans `body[jour].sleep`, là où vivent déjà les
+   48 nuits d'avril à septembre — pas un nouveau champ : une deuxième façon
+   de noter la même chose est une façon de ne plus savoir laquelle fait foi.
+
 ## Pièges connus
 
 - **`useFS` écrit SANS `{ merge: true }`, et c'est voulu.** Firestore fusionne
@@ -807,6 +928,12 @@ retiré des routines en pause.
   `coucherH` décale les heures de 18 h (`DEPUIS`) pour que minuit et demi
   soit « plus tard » que 23 h et non « seize heures plus tôt » ; `fmtCoucher`
   fait le chemin inverse pour l'affichage.
+
+- **Les tâches ne portaient pas de date de fin.** `doneAt` n'est écrit que
+  depuis le 17 décembre 2026 : avant, rien ne notait QUAND une tâche avait
+  été cochée, donc « terminées cette semaine » n'était pas calculable. Tout
+  ce qui compte des tâches finies doit vérifier qu'au moins une porte
+  `doneAt`, sinon il affiche « — » au lieu de zéro.
 
 - **Un seul fichier de 7 800 lignes.** Avant d'éditer `src/App.jsx`, repérer
   la section par `grep -n` plutôt que de lire le fichier entier.

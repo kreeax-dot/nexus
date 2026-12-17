@@ -258,3 +258,30 @@ Ces motifs trahissent une interface produite sans décision :
 
 Le dernier point est le plus utile au quotidien : **avant d'ajouter un signal
 visuel, vérifier que l'information n'est pas déjà donnée ailleurs.**
+
+## Le toucher (17 décembre 2026)
+
+Chaque bouton s'enfonce de 3 % sous le doigt (`button:active{transform:
+scale(.97)}`), les parcelles du jardin de 6 %, les médailles de 10 %.
+`-webkit-tap-highlight-color:transparent` et `touch-action:manipulation`
+sur tous les boutons : sans eux, iOS pose un carré gris sur chaque appui et
+attend 300 ms pour voir si c'est un double-tap.
+
+C'est la différence la plus visible entre une page web et une application,
+et elle ne coûte pas un octet de JavaScript. Toutes ces règles sont annulées
+sous `prefers-reduced-motion`.
+
+## Pastilles de verdict
+
+Un titre de section peut porter une pastille qui tranche en deux mots —
+« Ça tient » (or), « En chemin » (neutre), « Ça décroche » (rouge). Elle
+vient avant le détail : on veut savoir si c'est bon avant de lire pourquoi.
+Une seule par section, jamais deux.
+
+## Les courbes
+
+Une courbe se dessine à l'affichage (`stroke-dasharray` + `stroke-dashoffset`
+animé) : on regarde la ligne monter au lieu de lire un graphique déjà fini.
+Un seul trait d'or par courbe — plusieurs séries demanderaient plusieurs
+couleurs, et l'accent unique est la règle. Chaque dégradé porte un
+identifiant unique par `useId()`, sans quoi le second ne se peint pas.

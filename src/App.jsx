@@ -1115,6 +1115,18 @@ const Feuille = () => (
             0 1px 0 rgba(255,255,255,.055) inset,
             0 10px 24px -18px rgba(0,0,0,.9);
         }
+        button, .growth-card[role="button"], [role="button"]{
+          -webkit-tap-highlight-color:transparent;
+          touch-action:manipulation;
+        }
+        button:not(:disabled):active{transform:scale(.97)}
+        .parcelle:active{transform:scale(.94)}
+        .med:active{transform:scale(.9)}
+        .growth-card.lift:active{transform:scale(.985)}
+        @media (prefers-reduced-motion:reduce){
+          button:not(:disabled):active,.parcelle:active,.med:active,
+          .growth-card.lift:active{transform:none}
+        }
         .growth-card.lift{transition:transform .22s var(--spring), border-color .2s}
         .growth-card.lift:hover{transform:translateY(-2px);border-color:${C.border2}}
 
@@ -1561,8 +1573,72 @@ const Feuille = () => (
         /* Titres de section de la page Analyse. Ils remplacent les cartes
            empilees sans hierarchie : on doit pouvoir sauter une section d'un
            coup d'oeil au lieu de tout lire. */
+        .sec-ent{display:flex;align-items:flex-start;justify-content:space-between;gap:12px}
+        .verdict{flex-shrink:0;margin-top:3px;font-size:11px;font-weight:700;
+          padding:5px 11px;border-radius:999px;white-space:nowrap;
+          border:1px solid transparent}
+        .verdict.bon{color:${C.gold};background:rgba(${GOLD_RGB},.12);
+          border-color:rgba(${GOLD_RGB},.28)}
+        .verdict.moyen{color:${C.text2};background:${C.card2};border-color:${C.border}}
+        .verdict.bas{color:${C.red};background:rgba(255,69,58,.1);
+          border-color:rgba(255,69,58,.25)}
         .sec-h2{font-size:19px;font-weight:800;letter-spacing:-.3px;margin:0}
         .sec-sous{font-size:12px;color:${C.text4};margin-top:3px}
+
+        /* LE JARDIN — rendre la pousse visible entre deux paliers. */
+        .parcelle-jauge{display:block;width:62%;max-width:92px;height:3px;
+          margin:6px auto 0;border-radius:2px;background:rgba(255,255,255,.07);
+          overflow:hidden}
+        .parcelle-jauge i{display:block;height:100%;border-radius:2px;
+          background:linear-gradient(90deg, rgba(${GOLD_RGB},.55), ${C.gold});
+          transition:width .6s cubic-bezier(.2,.8,.2,1)}
+        .parcelle-reste{display:block;font-size:9.5px;color:${C.text4};margin-top:4px}
+
+        .jardin-ce-soir, .jardin-courbe{margin:14px 12px 0;padding:14px;
+          border-radius:${R.lg}px;border:1px solid ${C.border};background:${C.card}}
+        .jcs-t{font-size:10.5px;font-weight:800;letter-spacing:1.1px;
+          color:${C.text3};text-transform:uppercase;margin-bottom:10px}
+        .jcs-l{display:flex;gap:8px;align-items:flex-start;font-size:12.5px;
+          color:${C.text2};line-height:1.5;padding:4px 0}
+        .jcs-l b{color:${C.text}}
+        .jcs-ent{display:flex;align-items:center;justify-content:space-between;
+          gap:10px;margin-bottom:10px}
+        .jcs-ent .jcs-t{margin-bottom:0}
+        .jc-var{display:inline-flex;align-items:center;gap:4px;font-size:11px;
+          font-weight:700;padding:3px 9px;border-radius:999px;white-space:nowrap}
+        .jc-var.haut{color:${C.gold};background:rgba(${GOLD_RGB},.12)}
+        .jc-var.bas{color:${C.red};background:rgba(255,69,58,.12)}
+
+        /* LES MEDAILLES. Gagnee : pleine, doree. A gagner : un contour, et
+           on voit donc combien il en reste a aller chercher. */
+        .med-rang{display:flex;flex-wrap:wrap;gap:8px}
+        .med{width:38px;height:38px;border-radius:50%;display:inline-flex;
+          align-items:center;justify-content:center;flex-shrink:0;
+          border:1px solid ${C.border};background:${C.card2};color:${C.text4};
+          transition:transform .18s var(--spring), background .18s}
+        .med.on{background:linear-gradient(145deg, ${C.gold}, rgba(${GOLD_RGB},.72));
+          border-color:transparent;color:${ON_GOLD};
+          box-shadow:0 2px 12px rgba(${GOLD_RGB},.26)}
+        .med{cursor:pointer;font-family:inherit;padding:0}
+        .med.on:hover{transform:translateY(-2px) scale(1.06)}
+        .med.vue{outline:2px solid rgba(${GOLD_RGB},.55);outline-offset:2px}
+        .med-suiv{margin-top:14px;padding-top:12px;border-top:1px solid ${C.border};
+          display:flex;flex-direction:column;gap:3px}
+        .med-suiv b{font-size:12.5px;color:${C.text}}
+        .med-suiv span{font-size:11.5px;color:${C.text3};line-height:1.5}
+        .med-jauge{display:block;height:4px;border-radius:2px;margin-top:7px;
+          background:rgba(255,255,255,.07);overflow:hidden}
+        .med-jauge i{display:block;height:100%;border-radius:2px;background:${C.gold};
+          transition:width .7s cubic-bezier(.2,.8,.2,1)}
+        .jc-pied{font-size:10.5px;color:${C.text4};margin-top:8px}
+        /* Le trait se dessine de gauche a droite : on regarde la plante
+           monter au lieu de lire un graphique deja fini. */
+        .jc-trait{stroke-dasharray:1000;stroke-dashoffset:1000;
+          animation:jcTrace 1.1s cubic-bezier(.25,.8,.3,1) forwards}
+        @keyframes jcTrace{to{stroke-dashoffset:0}}
+        @media (prefers-reduced-motion:reduce){
+          .jc-trait{animation:none;stroke-dashoffset:0}
+        }
 
         .nuit-rang{display:grid;grid-template-columns:repeat(7,1fr);gap:6px}
         .nuit-b{height:46px;border-radius:12px;border:1px solid ${C.border};
@@ -4233,10 +4309,30 @@ function RecapSection({ habits, completions, journal, workSess, sportLog, financ
     .filter(([, l]) => l.length);
   const bouge = R.hausses.length + R.baisses.length;
 
+  // Le verdict : la moyenne des jours suivis de la periode. C'est la mesure
+  // que Nour lit deja partout ailleurs, donc la seule qui ne demande aucune
+  // explication. En dessous de trois jours mesures on ne tranche pas.
+  const verdict = useMemo(() => {
+    const suivisN = R.ecoules.filter(d => {
+      const c = completions?.[d];
+      return (c && Object.values(c).some(Boolean)) || !!journal?.[d];
+    });
+    if (suivisN.length < 3) return null;
+    const moyenne = suivisN.reduce((a, d) => a + score(d).pct, 0) / suivisN.length;
+    if (moyenne >= 75) return { mot:"Ça tient", ton:"bon" };
+    if (moyenne >= 50) return { mot:"En chemin", ton:"moyen" };
+    return { mot:"Ça décroche", ton:"bas" };
+  }, [R.ecoules, completions, journal, score]);
+
   return (
     <div>
-      <h2 className="sec-h2">{echelle === "semaine" ? "Ta semaine" : "Ton mois"}</h2>
-      <div className="sec-sous">Tout est recalculé à l'ouverture : il n'y a rien à lancer.</div>
+      <div className="sec-ent">
+        <div>
+          <h2 className="sec-h2">{echelle === "semaine" ? "Ta semaine" : "Ton mois"}</h2>
+          <div className="sec-sous">Tout est recalculé à l'ouverture : il n'y a rien à lancer.</div>
+        </div>
+        {verdict && <span className={`verdict ${verdict.ton}`}>{verdict.mot}</span>}
+      </div>
 
       <Card style={{marginTop:12}}>
         {/* Deux échelles, et deux seulement. La semaine pour corriger le tir,
@@ -6914,6 +7010,125 @@ const CHUTE_FEU    = 12;    // points perdus sur cette fenêtre = incendie
 
 // Les paliers. Le seuil de la fleur (34) est calé sur les données réelles :
 // il représente un domaine tenu pendant plus d'un mois, pas un trophée offert.
+// Cinq lignes qui montent, tracées à l'ouverture. Chaque domaine a son
+// identifiant de dégradé propre (useId) : deux dégradés SVG de même nom sur
+// une page et le second ne se peint pas — c'est déjà arrivé au logo.
+// ═══ LES MÉDAILLES ════════════════════════════════════════════════════════
+// La « gamification » demandée depuis le début, et reprise de la vidéo que
+// Nour a envoyée : une rangée de jetons gagnés, et surtout LE PROCHAIN, avec
+// ce qu'il reste à faire. Un jeton déjà gagné ne motive personne — c'est
+// celui qu'on peut atteindre cette semaine qui fait revenir.
+//
+// Toutes se calculent sur des données qui existent déjà : rien n'est stocké,
+// donc rien à migrer, et une médaille reste vraie si on corrige le passé.
+// Les seuils suivent la hiérarchie de Nour : les prières d'abord.
+function medaillesDe({ habits, completions, journal, streaks, tasks, jardin, ancre }) {
+  const J = journal || {};
+  const joursSuivis = Object.keys(completions || {})
+    .filter(d => Object.values(completions[d] || {}).some(Boolean)).length;
+  const soirs = Object.values(J).filter(e => e?.checkin).length;
+  const serie = serieAbstinence(streaks, ancre);
+  const recordAbs = serie?.record || 0;
+  const faites = (tasks || []).filter(t => t.done).length;
+  const enFleur = jardin.cats.filter(c => jardin.etat[c].palier === 5).length;
+  const meilleurPalier = Math.max(0, ...jardin.cats.map(c => jardin.etat[c].palierRecord));
+
+  // Les sept derniers jours de prières, d'affilée et sans trou.
+  const hPri = (habits || []).find(h => /^\s*5\s*pri[eè]res?/i.test(h.label || ""));
+  let semainePri = 0, courante = 0;
+  if (hPri) {
+    for (let i = 59; i >= 0; i--) {
+      const d = addDays(ancre, -i);
+      if (!countsOn(hPri, d, completions)) continue;
+      if ((completions?.[d] || {})[hPri.id]) { courante++; semainePri = Math.max(semainePri, courante); }
+      else courante = 0;
+    }
+  }
+
+  const M = (id, nom, dit, val, cible, icon) => ({ id, nom, dit, val, cible, icon,
+    gagnee: val >= cible, reste: Math.max(0, cible - val) });
+
+  return [
+    M("pri7",   "Sept jours de prières", "Les cinq prières, sept jours de suite", semainePri, 7, "moon"),
+    M("pri30",  "Un mois de prières",    "Trente jours de suite sans en rater",   semainePri, 30, "moon"),
+    M("abs7",   "Une semaine tenue",     "Sept jours sans rupture",               recordAbs, 7, "flame"),
+    M("abs30",  "Un mois tenu",          "Trente jours sans rupture",             recordAbs, 30, "flame"),
+    M("j30",    "Trente jours suivis",   "Trente journées remplies",              joursSuivis, 30, "check"),
+    M("j100",   "Cent jours suivis",     "Cent journées remplies",                joursSuivis, 100, "check"),
+    M("soir30", "Trente soirs",          "Trente debriefs du soir",               soirs, 30, "book"),
+    M("fleur",  "Première fleur",        "Une plante arrivée au bout",            meilleurPalier, 5, "sprout"),
+    M("fleur3", "Trois en fleur",        "Trois plantes en fleur en même temps",  enFleur, 3, "sprout"),
+    M("t50",    "Cinquante tâches",      "Cinquante tâches terminées",            faites, 50, "listCheck"),
+  ];
+}
+
+const Medailles = ({ liste }) => {
+  const [choisie, setChoisie] = useState(null);
+  const gagnees = liste.filter(m => m.gagnee);
+  // La prochaine : la plus proche du but parmi celles qui restent. Pas la
+  // plus facile dans l'absolu — celle dont il reste le moins à faire.
+  const prochaine = liste.filter(m => !m.gagnee)
+    .sort((a, b) => (a.reste / a.cible) - (b.reste / b.cible))[0];
+  const suivante = (choisie && liste.find(m => m.id === choisie)) || prochaine;
+  return (
+    <div className="jardin-courbe">
+      <div className="jcs-ent">
+        <span className="jcs-t">Médailles</span>
+        <span className="jc-var haut">{gagnees.length} / {liste.length}</span>
+      </div>
+      <div className="med-rang">
+        {liste.map(m => (
+          <button key={m.id} onClick={()=>setChoisie(c => c === m.id ? null : m.id)}
+            className={`med ${m.gagnee ? "on" : ""} ${choisie === m.id ? "vue" : ""}`}
+            aria-label={`${m.nom} — ${m.dit}`}>
+            <Icon name={m.icon} size={14}/>
+          </button>
+        ))}
+      </div>
+      {suivante && (
+        <div className="med-suiv">
+          <b>{suivante.gagnee ? suivante.nom : `Prochaine : ${suivante.nom}`}</b>
+          <span>
+            {suivante.dit} — {suivante.gagnee
+              ? "gagnée."
+              : `${suivante.val} sur ${suivante.cible}, il en reste ${suivante.reste}.`}
+          </span>
+          <span className="med-jauge">
+            <i style={{width:`${Math.min(100, Math.round(100 * suivante.val / suivante.cible))}%`}}/>
+          </span>
+        </div>
+      )}
+    </div>
+  );
+};
+
+const CourbeJardin = ({ pts, max, haut = 104, repere = true }) => {
+  const id = useId();
+  const W = 300, H = haut;
+  if (!pts || pts.length < 2) return null;
+  const y = v => H - (v / max) * (H - 10) - 5;
+  const chemin = pts.map((v, i) => `${(i / (pts.length - 1)) * W},${y(v)}`).join(" ");
+  return (
+    <svg viewBox={`0 0 ${W} ${H}`} preserveAspectRatio="none"
+         style={{width:"100%",height:H,display:"block",overflow:"visible"}}>
+      <defs>
+        <linearGradient id={`jc${id}`} x1="0" y1="0" x2="0" y2="1">
+          <stop offset="0%" stopColor={C.gold} stopOpacity=".26"/>
+          <stop offset="100%" stopColor={C.gold} stopOpacity="0"/>
+        </linearGradient>
+      </defs>
+      {repere && PALIERS.filter(p => p.min > 0 && p.min <= max).map(p => (
+        <line key={p.nom} x1="0" x2={W} y1={y(p.min)} y2={y(p.min)}
+              stroke="rgba(255,255,255,.06)" strokeWidth="1" vectorEffect="non-scaling-stroke"/>
+      ))}
+      <polyline points={`0,${H} ${chemin} ${W},${H}`} fill={`url(#jc${id})`} stroke="none"/>
+      <polyline className="jc-trait" points={chemin} fill="none" stroke={C.gold}
+                strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"
+                vectorEffect="non-scaling-stroke"/>
+    </svg>
+  );
+};
+
 const PALIERS = [
   { nom:"Graine", min:0,  dit:"semée, rien ne dépasse encore" },
   { nom:"Germe",  min:3,  dit:"elle perce la terre" },
@@ -7141,14 +7356,14 @@ const Plante = ({ palier, etat = "ok" }) => {
 };
 
 // ─── L'ONGLET ────────────────────────────────────────────────────────────────
-function GardenTab({ habits, completions, journal, profile, activeDayKey, score, setTab }) {
+function GardenTab({ habits, completions, journal, profile, activeDayKey, score, setTab, streaks, tasks }) {
   const [ouvert, setOuvert] = useState(null);   // domaine dont la fiche est ouverte
 
   const jardin = useMemo(() => {
     const cats = Object.keys(CATS);
     const vide = { pts:0, record:0, serie:0, record_serie:0, bons:0, manques:0, suivis:0,
                    suite:[], jamais:true, ratioJour:null, manqueJour:0, etat:"vide" };
-    const etat = {}; cats.forEach(c => { etat[c] = { ...vide, suite:[] }; });
+    const etat = {}; cats.forEach(c => { etat[c] = { ...vide, suite:[], trace:[] }; });
 
     // Point de départ : le plus tardif entre la coupure d'analyse, la première
     // coche connue et un an en arrière. Balayer plus loin ne change rien au
@@ -7217,6 +7432,7 @@ function GardenTab({ habits, completions, journal, profile, activeDayKey, score,
           else                        { e.pts = Math.max(0, e.pts - MALUS); e.manques++; e.serie = 0; }
           e.record_serie = Math.max(e.record_serie, e.serie);
           e.suite.push(e.pts);
+          e.trace.push([dk, e.pts]);
         }
         e.record = Math.max(e.record, e.pts);
       }
@@ -7262,6 +7478,39 @@ function GardenTab({ habits, completions, journal, profile, activeDayKey, score,
   const vivantes = cats.filter(c => etat[c].debout);
   const enFleur  = vivantes.filter(c => etat[c].palier === 5).length;
 
+  // Ce qui est encore jouable aujourd'hui : les domaines debout qui n'ont pas
+  // encore franchi le seuil, avec le nombre d'habitudes qui manquent.
+  const aujourdhui = cats
+    .filter(c => etat[c].debout && etat[c].manqueJour > 0)
+    .map(c => ({ cat:c, manque: etat[c].manqueJour }))
+    .sort((a, b) => a.manque - b.manque)
+    .slice(0, 3);
+
+  // La courbe : le jardin entier, jour suivi par jour suivi. Les traces des
+  // cinq domaines n'ont pas la même longueur (un domaine né plus tard en a
+  // moins) : on les aligne par la FIN, c'est-à-dire sur aujourd'hui.
+  const courbe = useMemo(() => {
+    const traces = cats.map(c => etat[c].trace.map(t => t[1])).filter(t => t.length);
+    if (!traces.length) return { total: [], jours: 0, max: 8, var: 0 };
+    const jours = Math.max(...traces.map(t => t.length));
+    const total = [];
+    for (let i = 0; i < jours; i++) {
+      let somme = 0;
+      for (const t of traces) {
+        const k = i - (jours - t.length);          // aligné par la fin
+        if (k >= 0) somme += t[k];
+      }
+      total.push(somme);
+    }
+    const recul = total.length > 30 ? total[total.length - 31] : total[0];
+    return { total, jours, max: Math.max(10, ...total),
+             var: total[total.length - 1] - recul };
+  }, [cats, etat]);
+
+  const medailles = useMemo(() => medaillesDe({
+    habits, completions, journal, streaks, tasks, jardin, ancre: activeDayKey || todayStr(),
+  }), [habits, completions, journal, streaks, tasks, jardin, activeDayKey]);
+
   const fiche = ouvert ? etat[ouvert] : null;
   const habitsDuDomaine = ouvert
     ? habits.filter(h => h.cat === ouvert && isActiveOn(h, activeDayKey))
@@ -7302,11 +7551,63 @@ function GardenTab({ habits, completions, journal, profile, activeDayKey, score,
                   {e.etat === "fanee"  && " · fanée"}
                   {e.etat === "brulee" && " · brûlée"}
                 </span>
+                {/* LA JAUGE. C'est elle qui manquait : « Germe » tout seul ne
+                    dit pas si on est au début du germe ou à un point de la
+                    pousse. Nour disait ne pas sentir l'évolution — il n'y
+                    avait rien à sentir, le palier ne bouge qu'une fois tous
+                    les huit jours et entre les deux l'écran était identique. */}
+                {e.debout && e.suivant && (
+                  <span className="parcelle-jauge" title={`${e.versSuivant} vers ${e.suivant}`}>
+                    <i style={{width:`${Math.round(100 * (e.pts - PALIERS[e.palier].min) /
+                        Math.max(1, PALIERS[e.palier + 1].min - PALIERS[e.palier].min))}%`}}/>
+                  </span>
+                )}
+                {e.debout && e.suivant && (
+                  <span className="parcelle-reste">{e.versSuivant} vers {e.suivant}</span>
+                )}
               </button>
             );
           })}
         </div>
       </div>
+
+      {/* CE QU'IL RESTE À FAIRE CE SOIR. Le jardin ne disait que le passé.
+          Ici il dit ce qui est encore jouable aujourd'hui — c'est la seule
+          chose qui donne envie de rouvrir la page avant minuit. */}
+      {aujourdhui.length > 0 && (
+        <div className="jardin-ce-soir">
+          <div className="jcs-t">Encore jouable ce soir</div>
+          {aujourdhui.map(x => (
+            <div key={x.cat} className="jcs-l">
+              <Icon name={(CATS[x.cat] || {}).icon || "check"} size={12} color={C.gold}/>
+              <span><b>{x.cat}</b> — encore {x.manque} habitude{x.manque > 1 ? "s" : ""} et la plante pousse d'un point.</span>
+            </div>
+          ))}
+        </div>
+      )}
+
+      {/* LA COURBE. « Je ne sens pas l'évolution » : il n'y avait aucun
+          avant/après à l'écran, juste l'état du jour. Cinq lignes sur les
+          jours suivis, et six mois de constance deviennent visibles d'un
+          coup d'oeil. */}
+      {courbe.jours > 2 && (
+        <div className="jardin-courbe">
+          <div className="jcs-ent">
+            <span className="jcs-t">La croissance</span>
+            <span className={`jc-var ${courbe.var >= 0 ? "haut" : "bas"}`}>
+              <Icon name={courbe.var >= 0 ? "trendUp" : "trendDown"} size={11}/>
+              {courbe.var >= 0 ? "+" : "−"}{Math.abs(courbe.var)} sur 30 jours
+            </span>
+          </div>
+          <CourbeJardin pts={courbe.total} max={courbe.max} repere={false}/>
+          <div className="jc-pied">
+            Les cinq plantes additionnées, sur {courbe.jours} jours suivis.
+            Le détail d'un domaine est dans sa parcelle.
+          </div>
+        </div>
+      )}
+
+      <Medailles liste={medailles}/>
 
       <div className="jardin-bilan">
         {vivantes.length === 0
@@ -7376,6 +7677,21 @@ function GardenTab({ habits, completions, journal, profile, activeDayKey, score,
                 </div>
               )}
 
+              {/* La courbe du domaine, avec ses paliers. Ici elle a un sens :
+                  on voit à quel moment la plante a franchi chaque étage, et
+                  combien de fois elle est retombée. C'est l'histoire de la
+                  parcelle, pas son état d'aujourd'hui. */}
+              {fiche.trace.length > 2 && (
+                <div style={{margin:"4px 0 16px"}}>
+                  <CourbeJardin pts={fiche.trace.map(t => t[1])}
+                                max={Math.max(10, fiche.record)} haut={74}/>
+                  <div className="jc-pied">
+                    {fiche.trace.length} jours suivis · record {fiche.record} pts
+                    ({PALIERS[fiche.palierRecord].nom})
+                  </div>
+                </div>
+              )}
+
               <div className="jardin-faits">
                 <div><b>{fiche.ratioJour == null ? "—" : Math.round(fiche.ratioJour * 100) + " %"}</b><span>aujourd'hui</span></div>
                 <div><b>{fiche.serie}</b><span>d'affilée</span></div>
@@ -7425,7 +7741,7 @@ function GardenTab({ habits, completions, journal, profile, activeDayKey, score,
 
       {/* ── LA RÈGLE, ÉCRITE ──────────────────────────────────────────────── */}
       <Card style={{marginTop:14}}>
-        <div style={{fontSize:11,letterSpacing:1.2,color:C.text4,fontWeight:700,marginBottom:10}}>COMMENT ÇA POUSSE</div>
+        <div style={{fontSize:11,letterSpacing:1.2,color:C.text4,fontWeight:700,marginBottom:10}}>LA RÈGLE DU JARDIN</div>
         <div className="jardin-regle">
           <div><i style={{background:C.gold}}/><span><b>60 % d'un domaine tenu</b> dans la journée : la plante gagne un point.</span></div>
           <div><i style={{background:C.text4}}/><span><b>Entre 25 et 60 %</b> : elle ne bouge pas.</span></div>
