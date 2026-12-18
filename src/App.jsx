@@ -1432,6 +1432,57 @@ const Feuille = () => (
         /* L'apercu dans la case repliee : les habitudes du domaine,
            cochables sur place. C'est ce qui remplit la case au lieu d'un
            ratio et d'une barre, et ca evite un aller-retour pour cocher. */
+        /* ── LA BASCULE TACHES / CARNET ──────────────────────────────
+           Deux pastilles dans un rail. Chacune porte son compte : il faut
+           qu'on voie que le carnet existe et ce qu'il contient, sans y
+           aller. */
+        .seg{display:flex;gap:4px;padding:4px;border-radius:999px;
+          background:${C.card2};border:1px solid ${C.border};
+          align-self:flex-start}
+        .seg button{display:inline-flex;align-items:center;gap:7px;
+          padding:7px 15px;border-radius:999px;border:none;background:transparent;
+          color:${C.text3};font-size:13px;font-weight:600;cursor:pointer;
+          font-family:inherit;transition:background .18s, color .18s}
+        .seg button.on{background:${C.gold};color:${ON_GOLD};font-weight:800}
+        .seg button i{font-style:normal;font-size:11px;font-weight:700;
+          color:${C.text4};padding:1px 6px;border-radius:999px;
+          background:rgba(255,255,255,.05)}
+        .seg button.on i{color:${ON_GOLD};background:rgba(0,0,0,.14)}
+
+        /* ── LE CARNET ───────────────────────────────────────────────── */
+        .carnet-liste{display:flex;flex-direction:column;gap:8px}
+        @media (min-width:760px){
+          .carnet-liste{display:grid;grid-template-columns:1fr 1fr;gap:10px;
+            align-items:start}
+        }
+        @media (min-width:1200px){
+          .carnet-liste{grid-template-columns:repeat(3,1fr)}
+        }
+        .cn-l{display:flex;flex-direction:column;gap:6px;text-align:left;
+          background:${C.card};border:1px solid ${C.border};
+          border-radius:${R.md}px;padding:14px;cursor:pointer;
+          font-family:inherit;color:${C.text};
+          transition:border-color .2s, transform .18s var(--spring)}
+        .cn-l:active{transform:scale(.99)}
+        /* Une note epinglee porte un filet d'or a gauche. Pas un fond dore :
+           plusieurs notes importantes rempliraient l'ecran de jaune. */
+        .cn-l.pin{border-left:2px solid ${C.gold};padding-left:13px}
+        .cn-ent{display:flex;align-items:flex-start;gap:8px}
+        .cn-t{flex:1;min-width:0;font-size:14.5px;font-weight:700;
+          letter-spacing:-.2px;color:${C.text};line-height:1.35}
+        .cn-pin{flex-shrink:0;width:26px;height:26px;margin:-4px -4px 0 0;
+          display:inline-flex;align-items:center;justify-content:center;
+          border-radius:50%}
+        .cn-d{font-size:12px;color:${C.text3}}
+        .cn-b{font-size:12.5px;color:${C.text4};line-height:1.55;
+          display:-webkit-box;-webkit-line-clamp:3;-webkit-box-orient:vertical;
+          overflow:hidden}
+        .cn-pied{display:flex;align-items:center;gap:8px;margin-top:2px;
+          font-size:11px;color:${C.text4};font-weight:500}
+        .cn-pied > span:last-child{margin-left:auto}
+        .cn-proj{padding:2px 8px;border-radius:999px;
+          border:1px solid ${C.border2};color:${C.text3};font-weight:600}
+
         /* ── LES MEDAILLES : une colonne par theme ──────────────────── */
         .med-grille{display:grid;grid-template-columns:repeat(2,1fr);gap:8px;
           margin-top:12px}
@@ -3564,7 +3615,207 @@ function TodayTab({habits,completions,toggle,activeDayKey,setActiveDayKey,score,
 // ═══════════════════════════════════════════════════════════════════════════════
 // TASKS
 // ═══════════════════════════════════════════════════════════════════════════════
-function TasksTab({tasks,setTasks,projects,setProjects}) {
+// ═══════════════════════════════════════════════════════════════════════════
+// LE CARNET — ce qui n'est pas encore une tâche
+// ═══════════════════════════════════════════════════════════════════════════
+// Nour, le 18 décembre : « il y a des choses que je mets dans Tâches mais qui
+// n'en sont pas, des notes, des choses à faire mais pas encore organisées. Et
+// j'aime bien comment je peux les noter dans Tâches au lieu du bloc-notes. »
+// Sa capture : une tâche « Camelia » dont les notes contiennent « faire des
+// vidéos sur fond Mera School » — quelque chose qu'il pourrait faire un jour,
+// qui n'a ni date ni contour.
+//
+// Quatre décisions, et aucune n'est cosmétique :
+//
+// 1. **Le carnet vit dans l'onglet Tâches, pas ailleurs.** Un espace de notes
+//    existait déjà — Moi → Projets, le document `notes`, créé en mai. Il
+//    contient DEUX entrées en sept mois, dont une vide : enterré à trois taps
+//    du bout du pouce, il n'a jamais servi. Il est remonté ici, et l'entrée
+//    de Moi est retirée : deux portes pour la même pièce, c'est une porte que
+//    l'on n'ouvre jamais.
+// 2. **La même façon d'écrire que pour une tâche** — titre, projet, un grand
+//    champ de notes. C'est exactement ce qu'il dit préférer au bloc-notes, et
+//    c'est ce qui fait qu'on y range quelque chose au lieu d'y penser.
+// 3. **Ce qui n'a pas de date n'a pas à en avoir une.** Une note du carnet ne
+//    porte ni « à faire le » ni « échéance », ne va jamais sur l'accueil, ne
+//    déclenche aucun rappel, n'entre dans aucun score et dans aucune médaille.
+//    C'est ce qui la distingue d'une tâche : elle attend sans rien réclamer.
+// 4. **Les deux sens du passage.** « En faire une tâche » sort une note du
+//    carnet ; « Mettre dans le carnet » y range une tâche. Sans le second, les
+//    fausses tâches déjà écrites resteraient des fausses tâches — et c'est
+//    précisément celles-là qui ont motivé la demande. Le passage conserve le
+//    titre ET les notes, et l'écran bascule sur la vue d'arrivée pour qu'on
+//    voie où la chose est partie.
+// « 14 déc. » pour cette année, « 17 mai 2026 » au-delà : une note peut
+// dormir longtemps, et un jour-mois seul ne dit alors plus rien.
+const fmtDateNote = (iso) => {
+  if (!iso) return "";
+  const d = new Date(iso);
+  if (Number.isNaN(d.getTime())) return "";
+  const memeAnnee = d.getFullYear() === new Date().getFullYear();
+  return d.toLocaleDateString("fr-FR",
+    memeAnnee ? {day:"numeric",month:"short"} : {day:"numeric",month:"short",year:"numeric"});
+};
+
+const Carnet = ({ notes, setNotes, projets, onEnTache }) => {
+  const liste = Array.isArray(notes) ? notes : [];
+  const [ouvert, setOuvert] = useState(null);     // id en cours d'édition
+  const [d, setD] = useState({ title:"", project:"", body:"" });
+  const [filtre, setFiltre] = useState("all");
+
+  const neuve = () => {
+    setD({ title:"", project:"", body:"" });
+    setOuvert("neuve");
+  };
+  const editer = (n) => {
+    setD({ title:n.title||"", project:n.project||"", body:n.body||"" });
+    setOuvert(n.id);
+  };
+  const fermer = () => { setOuvert(null); setD({ title:"", project:"", body:"" }); };
+
+  const enregistrer = () => {
+    if (!d.title.trim() && !d.body.trim()) { fermer(); return; }
+    const t = new Date().toISOString();
+    if (ouvert === "neuve") {
+      setNotes(p => [...(p||[]), {
+        id: "n" + Date.now(), title: d.title.trim() || "Sans titre",
+        project: d.project, body: d.body, createdAt: t, updatedAt: t,
+      }]);
+    } else {
+      setNotes(p => (p||[]).map(n => n.id === ouvert
+        ? { ...n, title: d.title.trim() || "Sans titre", project: d.project, body: d.body, updatedAt: t }
+        : n));
+    }
+    fermer();
+  };
+
+  const supprimer = (id) => {
+    if (!confirm("Supprimer cette note ?")) return;
+    setNotes(p => (p||[]).filter(n => n.id !== id));
+    fermer();
+  };
+
+  // Épinglée : remonte en tête. La seule hiérarchie du carnet, et elle suffit
+  // — « des informations utiles-importantes », ce sont celles-là.
+  const epingler = (id) => setNotes(p => (p||[]).map(n =>
+    n.id === id ? { ...n, epingle: !n.epingle } : n));
+
+  const enTache = (n) => {
+    onEnTache({ title: n.title, notes: n.body, project: n.project || "" });
+    setNotes(p => (p||[]).filter(x => x.id !== n.id));
+    fermer();
+  };
+
+  const tousProjets = [...new Set(liste.map(n => n.project).filter(Boolean))];
+  let vues = filtre === "all" ? liste : liste.filter(n => n.project === filtre);
+  vues = [...vues].sort((a, b) => {
+    if (!!a.epingle !== !!b.epingle) return a.epingle ? -1 : 1;
+    return String(b.updatedAt||b.createdAt||"").localeCompare(String(a.updatedAt||a.createdAt||""));
+  });
+
+  const enEdition = ouvert !== null;
+  const courante = ouvert && ouvert !== "neuve" ? liste.find(n => n.id === ouvert) : null;
+
+  return (
+    <>
+      <div style={{display:"flex",gap:6,flexWrap:"wrap",alignItems:"center"}}>
+        {tousProjets.length > 0 && (
+          <>
+            <FilterChip active={filtre==="all"} onClick={()=>setFiltre("all")}>Tout</FilterChip>
+            {tousProjets.map(p =>
+              <FilterChip key={p} active={filtre===p} onClick={()=>setFiltre(p)}>{p}</FilterChip>
+            )}
+          </>
+        )}
+        <div style={{flex:1}}/>
+        <Btn onClick={neuve} style={{padding:"8px 14px"}}><Icon name="plus" size={14}/> Note</Btn>
+      </div>
+
+      {vues.length === 0 ? (
+        <Card style={{padding:30,textAlign:"center",color:C.text3}}>
+          <Icon name="book" size={30} color={C.text4} style={{marginBottom:10}}/>
+          <div style={{fontSize:14,fontWeight:600,color:C.text2}}>Le carnet est vide</div>
+          <div style={{fontSize:12.5,color:C.text4,marginTop:6,lineHeight:1.55,maxWidth:320,margin:"6px auto 0"}}>
+            Tout ce qui n'a pas encore de date : une idée, une information à
+            garder, quelque chose à faire un jour. Rien d'ici n'ira sur ton
+            accueil tant que tu n'en auras pas fait une tâche.
+          </div>
+        </Card>
+      ) : (
+        <div className="carnet-liste">
+          {vues.map(n => {
+            const apercu = (n.body||"").trim().replace(/\s+/g, " ").slice(0, 170);
+            return (
+              <button key={n.id} className={`cn-l ${n.epingle ? "pin" : ""}`} onClick={()=>editer(n)}>
+                <div className="cn-ent">
+                  <span className="cn-t">{n.title || "Sans titre"}</span>
+                  <span className="cn-pin" role="presentation"
+                    onClick={(e)=>{ e.stopPropagation(); epingler(n.id); }}
+                    title={n.epingle ? "Ne plus épingler" : "Épingler"}>
+                    <Icon name="sparkles" size={13} color={n.epingle ? C.gold : C.text4}/>
+                  </span>
+                </div>
+                {n.description && <div className="cn-d">{n.description}</div>}
+                {apercu && <div className="cn-b">{apercu}</div>}
+                <div className="cn-pied">
+                  {n.project && <span className="cn-proj">{n.project}</span>}
+                  <span>{fmtDateNote(n.updatedAt || n.createdAt)}</span>
+                </div>
+              </button>
+            );
+          })}
+        </div>
+      )}
+
+      {enEdition && (
+        <Modal wide title={courante ? "La note" : "Nouvelle note"} onClose={fermer}>
+          <div style={{display:"flex",flexDirection:"column",gap:12}}>
+            <FInput label="TITRE" value={d.title}
+              onChange={e=>setD(p=>({...p,title:e.target.value}))}
+              placeholder="De quoi s'agit-il ?"/>
+            <FSelect label="PROJET" value={d.project}
+              onChange={e=>setD(p=>({...p,project:e.target.value}))}
+              options={[{value:"",label:"— Aucun —"}, ...(projets||[]).map(p=>({value:p,label:p}))]}/>
+            <div>
+              <div style={{fontSize:11,color:C.text3,fontWeight:600,letterSpacing:0.4,marginBottom:7}}>NOTES</div>
+              <textarea
+                value={d.body}
+                onChange={e=>setD(p=>({...p,body:e.target.value}))}
+                rows={14}
+                placeholder="Une idée, une information à garder, quelque chose à faire un jour…"
+                style={{
+                  background:C.bg2,border:`1px solid ${C.border2}`,borderRadius:R.sm,color:C.text,
+                  padding:"13px 14px",fontSize:16,outline:"none",fontFamily:FONT,width:"100%",
+                  lineHeight:1.65,resize:"vertical",minHeight:220,boxSizing:"border-box",
+                }}/>
+            </div>
+            <div style={{display:"flex",gap:10}}>
+              <Btn onClick={fermer} variant="ghost" style={{flex:1}}>Annuler</Btn>
+              <Btn onClick={enregistrer} style={{flex:2}}>Enregistrer</Btn>
+            </div>
+            {courante && (
+              <>
+                <Btn variant="ghost" style={{width:"100%"}}
+                  onClick={()=>enTache({ ...courante, title:d.title, body:d.body, project:d.project })}>
+                  <Icon name="checkSquare" size={14}/> En faire une tâche
+                </Btn>
+                <div style={{fontSize:11.5,color:C.text4,lineHeight:1.5,marginTop:-4}}>
+                  Elle quitte le carnet et part dans tes tâches, avec ses notes.
+                  C'est là que tu lui donneras une date.
+                </div>
+                <Btn variant="danger" style={{width:"100%"}} onClick={()=>supprimer(courante.id)}>
+                  <Icon name="trash" size={14}/> Supprimer la note
+                </Btn>
+              </>
+            )}
+          </div>
+        </Modal>
+      )}
+    </>
+  );
+};
+
+function TasksTab({tasks,setTasks,projects,setProjects,notes,setNotes}) {
   const [form, setForm] = useState(null);
   const [editTask, setEditTask] = useState(null);
   const [projectForm, setProjectForm] = useState(false);
@@ -3590,6 +3841,37 @@ function TasksTab({tasks,setTasks,projects,setProjects}) {
   // planifiée tôt avait l'air en retard dès le lendemain.
   const empty = {title:"",priority:"medium",project:"",scheduledFor:"",due:"",notes:""};
   const [d, setD] = useState(empty);
+
+  // Deux vues pour un même endroit : ce qui a une date, et ce qui n'en a pas
+  // encore. Voir « LE CARNET » juste au-dessus pour le pourquoi.
+  const [vue, setVue] = useState("taches");
+  const carnet = Array.isArray(notes) ? notes : [];
+
+  // Une note du carnet devient une tâche : elle garde son titre, ses notes et
+  // son projet, et c'est seulement ici qu'on lui donnera une date.
+  const depuisCarnet = (n) => {
+    setTasks(p => [...(p||[]), {
+      ...empty, title: n.title || "Sans titre", notes: n.notes || "",
+      project: n.project || "", id: Date.now().toString(), done: false,
+      createdAt: todayStr(), priority: "medium",
+    }]);
+    setVue("taches");
+  };
+
+  // Et le passage inverse, celui qui a motivé la demande : une tâche qui n'en
+  // était pas une repart dans le carnet, avec tout ce qui était écrit dedans.
+  const versCarnet = (t) => {
+    const stamp = new Date().toISOString();
+    setNotes(p => [...(p||[]), {
+      id: "n" + Date.now(), title: t.title || "Sans titre",
+      project: t.project || "", body: t.notes || "",
+      createdAt: stamp, updatedAt: stamp,
+    }]);
+    setTasks(p => (p||[]).filter(x => x.id !== t.id));
+    setForm(null); setEditTask(null); setD(empty);
+    setVue("carnet");
+  };
+
 
   // ── Capture vocale d'une tâche ────────────────────────────────────────────
   // Une dictée = une tâche. On range d'abord, on trie ensuite : la tâche est
@@ -3797,6 +4079,33 @@ function TasksTab({tasks,setTasks,projects,setProjects}) {
   ];
   const activeSort = SORTS.find(s => s.id === sortBy) || SORTS[0];
 
+  // La bascule entre les deux vues. Deux pastilles, avec leur compte : il faut
+  // qu'on voie du premier coup d'oeil que le carnet existe et ce qu'il contient.
+  const bascule = (
+    <div className="seg">
+      <button className={vue==="taches" ? "on" : ""} onClick={()=>setVue("taches")}>
+        Tâches <i>{active.length}</i>
+      </button>
+      <button className={vue==="carnet" ? "on" : ""} onClick={()=>setVue("carnet")}>
+        Carnet <i>{carnet.length}</i>
+      </button>
+    </div>
+  );
+
+  // LE CARNET. Un écran à part entière, pas un repli en bas de la page des
+  // tâches : ce qui n'a pas de date ne doit pas se lire comme un reste.
+  if (vue === "carnet") return (
+    <div style={{display:"flex",flexDirection:"column",gap:14,animation:"fadeIn .3s"}}>
+      <PageHero titre="Le carnet"
+        sous="Ce qui n'a pas encore de date : idées, informations, choses à faire un jour."/>
+      {bascule}
+      <Carnet notes={notes} setNotes={setNotes}
+              projets={[...new Set([...(projects||[]), ...tasks.map(t=>t.project).filter(Boolean)])]}
+              onEnTache={depuisCarnet}/>
+    </div>
+  );
+
+
   return (
     <div style={{display:"flex",flexDirection:"column",gap:14,animation:"fadeIn .3s"}}>
       <PageHero titre="Tâches"
@@ -3814,6 +4123,8 @@ function TasksTab({tasks,setTasks,projects,setProjects}) {
           )}
         </div>
       </PageHero>
+
+      {bascule}
 
       {taskDict.recording && (
         <Card style={{padding:"12px 14px",borderColor:`${C.red}44`}}>
@@ -4013,7 +4324,20 @@ function TasksTab({tasks,setTasks,projects,setProjects}) {
               <Btn onClick={save} style={{flex:2}}>Enregistrer</Btn>
             </div>
             {editTask && (
-              <Btn onClick={()=>{setTasks(p=>p.filter(x=>x.id!==editTask.id));setForm(null);setEditTask(null);}} variant="danger" style={{width:"100%"}}><Icon name="trash" size={14}/> Supprimer la tâche</Btn>
+              <>
+                {/* La sortie de secours pour une fausse tâche : elle repart
+                    dans le carnet avec son titre et ses notes, et cesse de
+                    réclamer une date qu'elle n'a pas. */}
+                <Btn variant="ghost" style={{width:"100%"}}
+                  onClick={()=>versCarnet({...editTask, title:d.title, notes:d.notes, project:d.project})}>
+                  <Icon name="book" size={14}/> Mettre dans le carnet
+                </Btn>
+                <div style={{fontSize:11.5,color:C.text4,lineHeight:1.5,marginTop:-4}}>
+                  Pour ce qui n'est pas vraiment une tâche. Elle quitte la
+                  liste, garde ses notes, et n'ira plus sur ton accueil.
+                </div>
+                <Btn onClick={()=>{setTasks(p=>p.filter(x=>x.id!==editTask.id));setForm(null);setEditTask(null);}} variant="danger" style={{width:"100%"}}><Icon name="trash" size={14}/> Supprimer la tâche</Btn>
+              </>
             )}
           </div>
         </Modal>
@@ -8943,21 +9267,19 @@ function MeTab(props) {
   if (section === "focus") return <FocusSection back={()=>setSection("hub")} {...props}/>;
   if (section === "profile") return <ProfileSection back={()=>setSection("hub")} {...props}/>;
   if (section === "goals") return <GoalsSection back={()=>setSection("hub")} {...props}/>;
-  if (section === "notes") return <NotesSection back={()=>setSection("hub")} {...props}/>;
   if (section === "finance") return <FinanceSection back={()=>setSection("hub")} {...props}/>;
   if (section === "securite") return <SecuriteSection back={()=>setSection("hub")}/>;
   if (section === "notifs") return <NotificationsSection back={()=>setSection("hub")}/>;
   return null;
 }
 
-function MeHub({setSection, habits, goals, profile, workSess, notes, finance}) {
+function MeHub({setSection, habits, goals, profile, workSess, finance}) {
   const focusMin = workSess.filter(s=>s.date===todayStr()).reduce((a,b)=>a+(b.duration||0),0);
   const txs = Array.isArray(finance) ? finance : [];
   const balance = txs.reduce((a,t) => a + (t.type==="income" ? +t.amount||0 : -(+t.amount||0)), 0);
   const cards = [
     {id:"routines", icon:"rotate",    title:"Routines",  sub:`${habits.length} habitudes · ${habits.filter(h=>h.nn).length} NN`, color:C.green},
     {id:"focus",    icon:"clock",     title:"Focus",     sub:`${fmtMin(focusMin)||"0m"} aujourd'hui`, color:C.gold},
-    {id:"notes",    icon:"book",      title:"Projets",   sub:`${(notes||[]).length} note${(notes||[]).length>1?"s":""} · espace libre`, color:C.green},
     {id:"finance",  icon:"briefcase", title:"Finance",   sub:txs.length?`${balance>=0?"+":""}${balance.toLocaleString("fr-FR")} € · ${txs.length} tx`:"Suivi argent", color:C.gold},
     {id:"profile",  icon:"user",      title:"Profil",    sub:profile.age?`${profile.age} ans · ${profile.weight||"?"}kg`:"À compléter", color:C.text2},
     {id:"goals",    icon:"target",    title:"Objectifs 2026", sub:`${goals.length} objectif${goals.length>1?"s":""} définis`, color:C.gold},
@@ -9940,142 +10262,10 @@ function ProfileSection({back, profile, setProfile, habits, setHabits, completio
   );
 }
 
-// Free-form thinking space. NOT tasks, NOT habits — pure brainstorming
-// area with auto-save. Each note has a title, optional description, and a
-// multi-line body. Edits write straight back to useFS (Firestore) so the
-// "save" is implicit and instant.
-function NotesSection({back, notes, setNotes}) {
-  const list = Array.isArray(notes) ? notes : [];
-  const [openId, setOpenId] = useState(null);
-  const open = openId ? list.find(n => n.id === openId) : null;
-
-  const create = () => {
-    const id = "n" + Date.now();
-    const stamp = new Date().toISOString();
-    setNotes(prev => [...(prev||[]), {id, title:"Nouvelle note", description:"", body:"", createdAt:stamp, updatedAt:stamp}]);
-    setOpenId(id);
-  };
-  const patch = (id, p) => setNotes(prev => (prev||[]).map(n =>
-    n.id === id ? {...n, ...p, updatedAt: new Date().toISOString()} : n
-  ));
-  const remove = (id) => {
-    setNotes(prev => (prev||[]).filter(n => n.id !== id));
-    if (openId === id) setOpenId(null);
-  };
-
-  // ───── Editor view ────────────────────────────────────────────────────
-  if (open) {
-    return (
-      <div style={{display:"flex",flexDirection:"column",gap:14,animation:"fadeIn .3s"}}>
-        <div style={{display:"flex",justifyContent:"space-between",alignItems:"center",gap:10}}>
-          <BackBtn back={()=>setOpenId(null)} title="Projet"/>
-          <IconBtn name="trash" onClick={()=>{ if(confirm("Supprimer cette note ?")) remove(open.id); }} title="Supprimer"/>
-        </div>
-        <Card>
-          <input
-            value={open.title}
-            onChange={e=>patch(open.id, {title:e.target.value})}
-            placeholder="Titre du projet"
-            style={{
-              width:"100%",background:"transparent",border:"none",outline:"none",
-              fontFamily:FONT,color:C.text,fontSize:22,fontWeight:700,letterSpacing:-0.5,
-              marginBottom:8,padding:0,
-            }}/>
-          <input
-            value={open.description||""}
-            onChange={e=>patch(open.id, {description:e.target.value})}
-            placeholder="Description courte (optionnel)"
-            style={{
-              width:"100%",background:"transparent",border:"none",outline:"none",
-              fontFamily:FONT,color:C.text3,fontSize:13,padding:0,marginBottom:14,
-            }}/>
-          <textarea
-            value={open.body||""}
-            onChange={e=>patch(open.id, {body:e.target.value})}
-            placeholder="Écris librement — idées, plans, brainstorming…"
-            rows={14}
-            style={{
-              width:"100%",resize:"vertical",minHeight:280,
-              background:C.bg2,border:`1px solid ${C.border2}`,borderRadius:12,
-              color:C.text,padding:"14px 16px",fontSize:14,outline:"none",
-              fontFamily:FONT,lineHeight:1.65,boxSizing:"border-box",
-            }}/>
-          <div style={{display:"flex",justifyContent:"space-between",alignItems:"center",marginTop:10,gap:8,fontSize:11,color:C.text4,fontWeight:500}}>
-            <span style={{display:"inline-flex",alignItems:"center",gap:5}}>
-              <Icon name="check" size={11} color={C.green}/> Sauvegarde automatique
-            </span>
-            <span>
-              Modifié · {new Date(open.updatedAt||open.createdAt).toLocaleDateString("fr-FR",{day:"numeric",month:"short",hour:"2-digit",minute:"2-digit"})}
-            </span>
-          </div>
-        </Card>
-      </div>
-    );
-  }
-
-  // ───── List view ──────────────────────────────────────────────────────
-  // Sorted by most-recently-updated first.
-  const sorted = list.slice().sort((a,b) =>
-    String(b.updatedAt||b.createdAt||"").localeCompare(String(a.updatedAt||a.createdAt||""))
-  );
-
-  return (
-    <div style={{display:"flex",flexDirection:"column",gap:14,animation:"fadeIn .3s"}}>
-      <div style={{display:"flex",justifyContent:"space-between",alignItems:"center",gap:10}}>
-        <BackBtn back={back} title="Projets"/>
-        <Btn onClick={create}><Icon name="plus" size={14}/> Nouveau</Btn>
-      </div>
-
-      <Card style={{background:C.green+"0a",border:`1px solid ${C.green}25`,fontSize:12,color:C.text2,lineHeight:1.55,display:"flex",alignItems:"flex-start",gap:10}}>
-        <Icon name="sparkles" size={14} color={C.green} style={{flexShrink:0,marginTop:2}}/>
-        <div>Un espace libre pour penser, écrire, organiser tes idées. Pas de tâches, pas d'habitudes — juste tes pensées.</div>
-      </Card>
-
-      {sorted.length === 0 ? (
-        <Card style={{padding:32,textAlign:"center"}}>
-          <div style={{display:"inline-flex",alignItems:"center",justifyContent:"center",width:48,height:48,borderRadius:14,background:C.green+"14",border:`1px solid ${C.green}25`,marginBottom:14}}>
-            <Icon name="book" size={20} color={C.green}/>
-          </div>
-          <div style={{fontWeight:700,fontSize:15,letterSpacing:-0.3,marginBottom:6}}>Aucun projet</div>
-          <div style={{fontSize:12,color:C.text3,marginBottom:16}}>Crée ton premier espace de réflexion.</div>
-          <Btn onClick={create}><Icon name="plus" size={14}/> Créer une note</Btn>
-        </Card>
-      ) : (
-        <div style={{display:"flex",flexDirection:"column",gap:8}}>
-          {sorted.map(n => {
-            const updated = n.updatedAt || n.createdAt;
-            const preview = (n.body||"").trim().replace(/\s+/g," ").slice(0,140);
-            return (
-              <button key={n.id} onClick={()=>setOpenId(n.id)} style={{
-                background:C.card,border:`1px solid ${C.border}`,borderRadius:14,padding:14,
-                textAlign:"left",cursor:"pointer",color:C.text,fontFamily:FONT,
-                backdropFilter:"blur(14px)",WebkitBackdropFilter:"blur(14px)",
-                transition:"transform .15s, border-color .2s, box-shadow .2s",
-              }}
-                onMouseEnter={e=>{e.currentTarget.style.borderColor=C.green+"40";e.currentTarget.style.transform="translateY(-1px)";}}
-                onMouseLeave={e=>{e.currentTarget.style.borderColor=C.border;e.currentTarget.style.transform="";}}>
-                <div style={{display:"flex",justifyContent:"space-between",alignItems:"flex-start",gap:10,marginBottom:6}}>
-                  <div style={{fontSize:15,fontWeight:700,letterSpacing:-0.3,minWidth:0,flex:1,overflow:"hidden",textOverflow:"ellipsis",whiteSpace:"nowrap"}}>
-                    {n.title || "Sans titre"}
-                  </div>
-                  <span style={{fontSize:11,color:C.text4,fontWeight:500,flexShrink:0,whiteSpace:"nowrap"}}>
-                    {updated ? new Date(updated).toLocaleDateString("fr-FR",{day:"numeric",month:"short"}) : ""}
-                  </span>
-                </div>
-                {n.description && (
-                  <div style={{fontSize:12,color:C.text3,marginBottom:6,overflow:"hidden",textOverflow:"ellipsis",whiteSpace:"nowrap"}}>{n.description}</div>
-                )}
-                {preview && (
-                  <div style={{fontSize:12,color:C.text4,lineHeight:1.5,display:"-webkit-box",WebkitLineClamp:2,WebkitBoxOrient:"vertical",overflow:"hidden"}}>{preview}</div>
-                )}
-              </button>
-            );
-          })}
-        </div>
-      )}
-    </div>
-  );
-}
+// L'espace de notes vivait ici, derrière Moi → Projets. Il a été remonté
+// dans l'onglet Tâches le 18 décembre 2026 : voir « LE CARNET ». Deux
+// portes pour la même pièce, c'est une porte que l'on n'ouvre jamais —
+// celle-ci avait recueilli deux notes en sept mois, dont une vide.
 
 // ═══════════════════════════════════════════════════════════════════════════════
 // FINANCE — personal income/expense tracker. Independent of any other state.

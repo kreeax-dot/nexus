@@ -434,6 +434,52 @@ C'est ce qui permet qu'elle bouge sous le doigt sans se désynchroniser.
 il disparaissait en silence et le glisser ne trouvait jamais la ligne
 survolée.
 
+## Le carnet : ce qui n'est pas encore une tâche (18 décembre 2026)
+
+Nour : « il y a des choses que je mets dans Tâches mais qui n'en sont pas,
+des notes, des choses à faire mais pas encore organisées. Et j'aime bien
+comment je peux les noter dans Tâches au lieu du bloc-notes. » Sa capture :
+une tâche « Camelia » dont les notes contiennent « faire des vidéos sur fond
+Mera School » — quelque chose qu'il pourrait faire un jour, sans date ni
+contour, qui encombre une liste censée dire quoi faire aujourd'hui.
+
+L'onglet Tâches porte donc **deux vues**, une bascule en haut (`.seg`) :
+« Tâches » et « Carnet », chacune avec son compte. Le carnet écrit dans le
+document **`notes`**, celui qui existait déjà.
+
+Quatre décisions à ne pas défaire :
+
+- **Le carnet remonte ici, et l'ancienne porte est fermée.** L'espace de
+  notes vivait derrière Moi → Projets depuis mai : **deux entrées en sept
+  mois, dont une vide**. Enterré à trois taps, il n'a jamais servi.
+  `NotesSection` et son entrée dans `MeHub` sont retirées. Deux portes pour
+  la même pièce, c'est une porte que l'on n'ouvre jamais.
+- **La même façon d'écrire que pour une tâche** — titre, projet, un grand
+  champ de notes, un bouton Enregistrer. C'est exactement ce qu'il dit
+  préférer au bloc-notes, et c'est ce qui fait qu'on y range quelque chose
+  au lieu d'y penser. Pas d'enregistrement à chaque frappe comme dans
+  l'ancien écran : une écriture Firestore par caractère, pour un document
+  réécrit en entier à chaque fois.
+- **Ce qui n'a pas de date n'en reçoit pas.** Une note ne porte ni
+  `scheduledFor` ni `due`, ne va jamais sur l'accueil, ne déclenche aucun
+  rappel, n'entre dans aucun score ni dans aucune médaille. C'est toute la
+  différence avec une tâche : elle attend sans rien réclamer.
+- **Les deux sens du passage, et le second compte autant que le premier.**
+  « En faire une tâche » sort une note du carnet ; **« Mettre dans le
+  carnet », dans la fiche d'une tâche, y range une fausse tâche**. Sans lui,
+  celles qui ont motivé la demande resteraient des fausses tâches. Le
+  passage conserve le titre, les notes et le projet, et l'écran bascule sur
+  la vue d'arrivée : une chose qui disparaît d'une liste sans qu'on voie où
+  elle va est une chose perdue (c'est la leçon du bandeau « Annuler »).
+
+L'unique hiérarchie du carnet est **l'épingle** (`epingle`), un filet d'or à
+gauche de la carte — pas un fond doré, qui remplirait l'écran de jaune dès
+qu'il y a trois notes importantes. Le tri : épinglées d'abord, puis la plus
+récemment modifiée.
+
+Le champ `description` des anciennes notes n'est plus proposé à la saisie
+mais reste affiché s'il existe : rien n'est migré, rien n'est perdu.
+
 ## Ce qui se dit à l'écran, et ce qui n'a rien à y faire
 
 Règle de Nour, le 7 décembre 2026 : **l'application doit se lire comme si
