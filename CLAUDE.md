@@ -657,6 +657,72 @@ ne touche pas la seconde : c'est ce qui fait qu'un mauvais mois n'efface rien.
 par leur nom — même principe que `PILIERS`. Un thème dont l'habitude n'existe
 pas ne s'affiche pas du tout.
 
+## Les trois familles de médailles (18 décembre 2026)
+
+Nour, devant « LE FAJR — 10 jours d'affilée » : « ça veut dire que mon
+maximum a été 10 jours, ou que je suis à 10 jours d'affilée ? Je ne suis pas
+à 10 jours d'affilée de Fajr. Est-ce bien de faire que des streaks ? »
+
+Il avait raison deux fois.
+
+**Un : l'écran ne disait pas lequel des deux.** C'était le RECORD ; sa série
+en cours était de 1. Chaque échelle affiche maintenant son chiffre vivant
+sous le record — « en ce moment 1 » pour une série, « ces 30 jours 7 » pour
+un rythme. Le chiffre vivant ne gagne et ne retire aucune médaille : il situe.
+
+**Piège réglé au passage : le jour en cours ne casse pas la série.** Tant
+qu'aujourd'hui n'est pas coché, la série repart de la veille. Sans cette
+exception, une série de douze jours s'affichait à zéro tous les matins —
+exactement le contraire de ce qu'une série doit faire.
+
+**Deux : le tout-série est injuste.** Soixante et un Fajr derrière lui, et un
+tableau qui ne compte que les suites lui répond « 1 ». Pire, le sport est en
+`quota` (trois fois par semaine) : une série de jours consécutifs n'y veut
+rien dire, et son « record » de 6 était un accident de calendrier.
+
+Trois familles, donc, et chacune répond à une question différente :
+
+| Famille | La question | Paliers |
+|---|---|---|
+| **Série** | Jusqu'où d'un seul tenant ? | 3 · 7 · 14 · 30 · 60 · 100 · 180 · 365 |
+| **Meilleur mois** | Le plus de fois en 30 jours glissants | 10 · 15 · 20 · 25 · 30 |
+| **Total** | Le cumul depuis l'ère | 10 · 25 · 50 · 100 · 250 · 500 |
+
+Les trois sont des **records ou des cumuls**, donc la règle d'origine tient :
+une médaille gagnée l'est pour toujours. Le meilleur mois est un record lui
+aussi — dix-neuf Fajr en avril restent acquis en décembre.
+
+Qui prend quoi (`medaillesDe`) :
+
+| Thème | Série | Mois | Total |
+|---|:-:|:-:|:-:|
+| Les prières · Le Fajr · Le Coran | ● | ● | |
+| L'abstinence | ● | | |
+| No D | | ● | ● |
+| Le sport | — | ● | ● |
+| Les bonnes journées | | ● | ● |
+| Les tâches | | | ● |
+
+**Deux échelles par thème au maximum.** Une troisième tiendrait à l'écran et
+ne dirait rien de neuf. L'abstinence garde la seule série (la profondeur) et
+No D le volume : une rupture coupe la première et ne touche pas le second.
+
+**Une quatrième échelle a été écartée après mesure : « ta meilleure
+semaine » (3 · 5 · 7).** Sur ses vraies données elle est déjà à 7/7 pour les
+prières, le Fajr ET le Coran — elle offrirait neuf médailles d'un coup sans
+rien demander. Une récompense qu'on ne peut pas rater ne récompense rien.
+Ne pas la remettre.
+
+`meilleureFenetre(estFait, debut, ancre, largeur)` est une somme glissante
+sur un tableau de 0/1, donc linéaire : elle tourne sur tout l'historique à
+chaque rendu sans qu'on la remarque. Elle prend un prédicat et non une
+habitude, pour servir aussi aux bonnes journées.
+
+Vérifié dans l'application au moment du changement : prières 21 (en ce
+moment 2) et meilleur mois 28 ; Fajr 10 (1) et 19 ; Coran 18 (13) et 29 ;
+No D meilleur mois 19, total 12 ; sport meilleur mois 21 séances, total 0.
+28 médailles gagnées sur 86.
+
 ## Sur ordinateur, la colonne s'élargit
 
 Capture à l'appui, le 17 décembre : « le jaune est que sur une partie, c'est

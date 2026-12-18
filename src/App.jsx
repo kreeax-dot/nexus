@@ -1446,10 +1446,24 @@ const Feuille = () => (
         .mc-nom{font-size:10.5px;font-weight:800;letter-spacing:.7px;
           text-transform:uppercase;color:${C.text3};
           overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+        /* Une ligne par echelle dans la colonne. Un filet les separe :
+           deux series de jetons collees se lisent comme une seule. */
+        .mc-ech{display:flex;flex-direction:column;gap:5px;padding-top:7px;
+          border-top:1px solid ${C.border}}
+        .mc-ech:first-of-type{padding-top:0;border-top:none}
+        .mc-fam{font-size:9px;font-weight:800;letter-spacing:.8px;
+          text-transform:uppercase;color:${C.text4}}
         .mc-val{font-size:10.5px;color:${C.text4};line-height:1.3}
         .mc-val b{font-size:17px;font-weight:800;color:${C.text};
           letter-spacing:-.5px;margin-right:3px}
+        /* Le chiffre d'aujourd'hui, a cote du record. Sans lui, « 10 jours
+           d'affilee » ne dit pas si c'est le maximum atteint ou la serie en
+           cours — Nour a pose exactement cette question. */
+        .mc-vif{font-size:10px;color:${C.text4};line-height:1.2}
+        .mc-vif b{font-weight:800;color:rgba(${GOLD_RGB},.95);margin-left:2px}
         .mc-paliers{display:flex;flex-wrap:wrap;gap:4px}
+        .mf-fam{font-size:10px;font-weight:800;letter-spacing:1px;
+          text-transform:uppercase;color:${C.gold}}
         /* Un jeton par palier. Gagne = plein ; vise = cercle d'or avec sa
            jauge ; a venir = sobre. On ne voit jamais un palier barre : une
            medaille ne se perd pas, elle n'est pas encore atteinte. */
@@ -7630,20 +7644,52 @@ const CHUTE_FEU    = 12;    // points perdus sur cette fenêtre = incendie
 //    novembre et la médaille disparaissait de l'écran. C'était exactement ce
 //    qu'il ne veut pas. Les séries se mesurent maintenant sur TOUT
 //    l'historique.
-// 2. **Un thème, une échelle.** On ne mélange pas « sept jours d'affilée » et
-//    « cinquante fois en tout » dans la même colonne : l'une se perd quand on
-//    rate un jour, l'autre non, et les deux côte à côte ne veulent plus rien
-//    dire.
+// 2. **Une échelle dit UNE chose, et elle le dit à l'écran.** « Sept jours
+//    d'affilée » et « cinquante fois en tout » ne se mélangent jamais dans
+//    la même rangée de jetons : l'une se perd quand on rate un jour, l'autre
+//    non. Un thème peut porter deux échelles, mais chacune garde sa ligne,
+//    son nom de famille et ses paliers à elle.
 // 3. **La prochaine d'abord.** Ce qui motive, c'est le palier suivant, pas le
 //    tas de jetons déjà gagnés. Chaque colonne met donc en avant celui qu'on
 //    est en train de chercher, avec sa jauge.
 //
 // Rien n'est stocké : tout est recalculé à l'affichage, comme le jardin.
+// ── LES TROIS FAMILLES ───────────────────────────────────────────────────
+// Nour, le 18 décembre, devant « LE FAJR — 10 jours d'affilée » : « ça veut
+// dire que mon maximum a été 10 jours, ou que je suis à 10 jours d'affilée ?
+// Est-ce bien de faire que des streaks ? »
+//
+// Il a raison deux fois. D'abord l'affichage ne disait pas lequel des deux
+// (c'était le RECORD ; sa série en cours était de 1). Ensuite le tout-série
+// est injuste : il a soixante et un Fajr derrière lui, et un tableau qui ne
+// compte que les suites lui répond « 1 ». Pire, le sport n'a pas de jour
+// fixe — une série de jours consécutifs n'y veut rien dire.
+//
+// Trois familles, donc, et chaque thème ne prend que celles qui lui vont :
+//
+//   LA SÉRIE   — jusqu'où d'un seul tenant. Tout ou rien.
+//   LE MOIS    — le plus de fois en trente jours glissants. Pardonne un trou.
+//   LE TOTAL   — le cumul depuis l'ère. Ne fait que monter.
+//
+// Les trois sont des RECORDS : aucune médaille ne se perd jamais.
+//
+// Une quatrième échelle avait été envisagée, « ta meilleure semaine » (3 · 5
+// · 7). Mesurée sur ses vraies données, elle est déjà à 7/7 pour les prières,
+// le Fajr ET le Coran : elle offrirait neuf médailles d'un coup sans rien
+// demander. Une récompense qu'on ne peut pas rater ne récompense rien.
 
 // Les paliers d'une série de jours consécutifs. Resserrés au début — il faut
 // qu'une médaille tombe dans la première semaine, sinon rien ne démarre — et
 // espacés ensuite.
 const PALIERS_SERIE = [3, 7, 14, 30, 60, 100, 180, 365];
+// Le meilleur mois d'une habitude quotidienne : sur trente jours, trente est
+// le plafond, donc l'échelle s'arrête là.
+const PALIERS_MOIS = [10, 15, 20, 25, 30];
+// Le sport ne se fait pas tous les jours : son meilleur mois se joue plus
+// bas. Son record réel est de vingt et une séances en trente jours.
+const PALIERS_MOIS_SEANCES = [8, 12, 16, 20, 25];
+// Les bonnes journées sont plus rares encore.
+const PALIERS_MOIS_JOURNEES = [5, 10, 15, 20, 25];
 // Les paliers d'un total cumulé, où chaque jour compte même isolé.
 const PALIERS_TOTAL = [10, 25, 50, 100, 250, 500];
 // Les bonnes journées sont plus rares qu'un jour coché : l'échelle part plus
@@ -7667,6 +7713,10 @@ const ERE = "2026-12-06";
 // l'historique. Les jours où l'habitude n'était pas due ne cassent pas la
 // série : mettre une routine en pause ne doit rien détruire, c'est déjà vrai
 // pour le score et pour le jardin.
+// La plus longue série de jours consécutifs d'une habitude, sur TOUT
+// l'historique, et la série EN COURS. Les jours où l'habitude n'était pas due
+// ne cassent pas la série : mettre une routine en pause ne doit rien
+// détruire, c'est déjà vrai pour le score et pour le jardin.
 function meilleureSerieHabitude(h, completions, ancre) {
   if (!h) return { record: 0, actuelle: 0 };
   const jours = Object.keys(completions || {}).sort();
@@ -7679,7 +7729,22 @@ function meilleureSerieHabitude(h, completions, ancre) {
     }
     d = addDays(d, 1);
   }
-  return { record, actuelle: suite };
+  // LA SÉRIE EN COURS, et c'est elle que Nour cherchait des yeux. Le jour en
+  // cours n'est pas fini : tant qu'il n'est pas coché, il ne casse rien — on
+  // repart de la veille. Sans cette exception, une série de douze jours
+  // s'affiche à zéro tous les matins au réveil, ce qui est exactement le
+  // contraire de ce qu'une série doit faire.
+  let fin = ancre;
+  if (countsOn(h, ancre, completions) && !(completions[ancre] || {})[h.id]) fin = addDays(ancre, -1);
+  let actuelle = 0, e = fin;
+  while (e >= jours[0]) {
+    if (countsOn(h, e, completions)) {
+      if ((completions[e] || {})[h.id]) actuelle++;
+      else break;
+    }
+    e = addDays(e, -1);
+  }
+  return { record, actuelle };
 }
 
 // Le nombre de fois qu'une habitude a été cochée depuis l'ère.
@@ -7690,6 +7755,30 @@ function totalHabitude(h, completions) {
     if (d >= ERE && (completions[d] || {})[h.id]) n++;
   }
   return n;
+}
+
+// LE MEILLEUR MOIS : le plus grand nombre de jours retenus dans une fenêtre
+// de trente jours qui glisse, sur tout l'historique — et, à côté, ce que
+// valent les trente derniers jours.
+//
+// C'est la réponse à « 3 Fajr en 1 semaine, 15 en 1 mois » : un jour manqué
+// ne remet rien à zéro, seule la densité compte. Et comme c'est un RECORD au
+// même titre que la série, il ne se perd jamais : dix-neuf Fajr en avril
+// restent dix-neuf Fajr en décembre.
+function meilleureFenetre(estFait, debut, ancre, largeur = 30) {
+  if (!debut || debut > ancre) return { record: 0, actuel: 0 };
+  const faits = [];
+  let d = debut;
+  while (d <= ancre) { faits.push(estFait(d) ? 1 : 0); d = addDays(d, 1); }
+  let somme = 0, record = 0;
+  for (let i = 0; i < faits.length; i++) {
+    somme += faits[i];
+    if (i >= largeur) somme -= faits[i - largeur];
+    if (somme > record) record = somme;
+  }
+  let actuel = 0;
+  for (let i = Math.max(0, faits.length - largeur); i < faits.length; i++) actuel += faits[i];
+  return { record, actuel };
 }
 
 // Les BONNES journées : celles tenues à 75 % ou plus. « Jours suivis »
@@ -7728,7 +7817,14 @@ const trouveHab = (habits, cle) => {
 };
 
 function medaillesDe({ habits, completions, streaks, tasks, score, ancre }) {
+  const joursConnus = Object.keys(completions || {}).sort();
+  const debut = joursConnus[0] || ancre;
+  const bonneJournee = (d) => {
+    const sc = score(d);
+    return !!(sc && sc.total > 0 && sc.pct >= 75);
+  };
   const bonnes = bonnesJournees(completions, score, ancre);
+  const bonnesMois = meilleureFenetre(bonneJournee, debut, ancre);
   // Les tâches ne portent une date de fin que depuis le 17 décembre : on ne
   // compte donc que celles qui en ont une, à partir de l'ère. Le compteur
   // démarre à zéro et ne ment pas, au lieu d'afficher soixante-neuf tâches
@@ -7741,21 +7837,27 @@ function medaillesDe({ habits, completions, streaks, tasks, score, ancre }) {
   const hSport = trouveHab(habits, "sport");
   const hNod = trouveHab(habits, "nod");
 
-  const sPri = meilleureSerieHabitude(hPri, completions, ancre);
-  const sFajr = meilleureSerieHabitude(hFajr, completions, ancre);
-  const sVerset = meilleureSerieHabitude(hVerset, completions, ancre);
   const serieAbs = serieAbstinence(streaks, ancre);
+  const coche = (h) => (d) => !!((completions[d] || {})[h.id]);
+  const mois = (h) => meilleureFenetre(coche(h), debut, ancre);
+  const mNod = hNod ? mois(hNod) : null;
+  const mSport = hSport ? mois(hSport) : null;
 
-  // Un thème = une colonne. `mesure` dit en trois mots ce qu'on compte : sans
-  // ça, « 7 » peut vouloir dire sept jours d'affilée ou sept fois en tout.
-  // `mesure` et `unite` arrivent en deux formes, singulier puis pluriel :
-  // « 1 jours d'affilée » et « 1 paliers » se lisaient comme un bug, et un
-  // écran qui a l'air cassé fait douter de tout ce qu'il affiche.
+  // « mesure » dit en trois mots ce qu'on compte : sans ça, « 7 » peut
+  // vouloir dire sept jours d'affilée ou sept fois en tout. « mesure » et
+  // « unite » arrivent en deux formes, singulier puis pluriel : « 1 jours
+  // d'affilée » et « 1 paliers » se lisaient comme un bug, et un écran qui a
+  // l'air cassé fait douter de tout ce qu'il affiche.
   const ac = (paire, n) => (n < 2 ? paire[0] : paire[1]);
-  const theme = (id, nom, icon, mesure, valeur, paliers, unite, note, depuisEre) => ({
-    id, nom, icon, valeur, note, depuisEre, mesure: ac(mesure, valeur),
+
+  // Une ÉCHELLE : une façon de mesurer un thème, avec ses paliers à elle.
+  // `valeur` est toujours un record ou un total — jamais un état courant,
+  // sinon la médaille se reprendrait. `vivant` est le chiffre d'aujourd'hui,
+  // affiché à côté pour situer, mais il ne gagne ni ne retire rien.
+  const echelle = (idT, cle, fam, mesure, unite, valeur, vivant, paliers) => ({
+    cle, fam, valeur, vivant, mesure: ac(mesure, valeur),
     paliers: paliers.map(cible => ({
-      id: `${id}${cible}`, cible,
+      id: `${idT}${cle}${cible}`, cible,
       titre: `${cible} ${ac(unite, cible)}`,
       gagnee: valeur >= cible,
       reste: Math.max(0, cible - valeur),
@@ -7763,49 +7865,113 @@ function medaillesDe({ habits, completions, streaks, tasks, score, ancre }) {
     })),
   });
 
+  const JOURS = ["jour", "jours"];
+  const SERIE_DIT = ["jour d'affilée", "jours d'affilée"];
+  const MOIS_DIT = ["jour en 30 j", "jours en 30 j"];
+
+  // Une habitude quotidienne : la série pour la profondeur, le meilleur mois
+  // pour la densité. Pas de total en plus — sur trente jours glissants il
+  // dirait presque la même chose, et on ne remplit pas pour remplir.
+  const quotidienne = (id, h, nom, icon, note) => {
+    if (!h) return null;
+    const s = meilleureSerieHabitude(h, completions, ancre);
+    const m = mois(h);
+    return {
+      id, nom, icon, note,
+      echelles: [
+        echelle(id, "serie", "Série", SERIE_DIT, JOURS, s.record, s.actuelle, PALIERS_SERIE),
+        echelle(id, "mois", "Meilleur mois", MOIS_DIT, JOURS, m.record, m.actuel, PALIERS_MOIS),
+      ],
+    };
+  };
+
   const brut = [
-    hPri && theme("pri", "Les prières", "moon", ["jour d'affilée", "jours d'affilée"],
-      sPri.record, PALIERS_SERIE, ["jour", "jours"],
+    quotidienne("pri", hPri, "Les prières", "moon",
       "Les cinq prières, sans en rater une seule journée."),
-    hFajr && theme("fajr", "Le Fajr", "sun", ["jour d'affilée", "jours d'affilée"],
-      sFajr.record, PALIERS_SERIE, ["jour", "jours"],
+    quotidienne("fajr", hFajr, "Le Fajr", "sun",
       "Levé pour le Fajr, jour après jour."),
-    hVerset && theme("verset", "Le Coran", "book", ["jour d'affilée", "jours d'affilée"],
-      sVerset.record, PALIERS_SERIE, ["jour", "jours"],
-      "Un verset chaque jour, sans sauter un jour."),
-    // L'abstinence a DEUX échelles, et elles ne disent pas la même chose :
-    // la série récompense la profondeur, le total récompense le volume. Une
-    // rupture coupe la première et ne touche pas la seconde — c'est ce qui
-    // fait qu'un mauvais mois n'efface rien.
-    serieAbs && theme("abs", "L'abstinence", "flame", ["jour d'affilée", "jours d'affilée"],
-      serieAbs.record || 0, PALIERS_SERIE, ["jour", "jours"],
-      "La plus longue série tenue. Une rupture ne l'efface pas : le record reste."),
-    hNod && theme("nod", "No D", "shield", ["jour en tout", "jours en tout"],
-      totalHabitude(hNod, completions), PALIERS_TOTAL, ["jour", "jours"],
-      "Le nombre total de journées tenues, isolées ou non.", true),
-    hSport && theme("sport", "Le sport", "activity", ["séance en tout", "séances en tout"],
-      totalHabitude(hSport, completions), PALIERS_TOTAL, ["séance", "séances"],
-      "Chaque séance compte, quel que soit le rythme.", true),
-    theme("bonnes", "Les bonnes journées", "check", ["journée à 75 %", "journées à 75 %"],
-      bonnes, PALIERS_JOURNEES, ["journée", "journées"],
-      "Les journées tenues à 75 % ou plus. Pas « ouvert l'application » : tenue.", true),
-    theme("taches", "Les tâches", "listCheck", ["terminée", "terminées"],
-      faites, PALIERS_TOTAL, ["tâche", "tâches"],
-      "Les tâches terminées, comptées depuis qu'une date de fin est notée.", true),
+    quotidienne("verset", hVerset, "Le Coran", "book",
+      "Un verset chaque jour."),
+    // L'abstinence n'a que la série, et c'est voulu : elle mesure la
+    // profondeur. Le volume, c'est No D juste à côté — une rupture coupe la
+    // première et ne touche pas le second.
+    serieAbs && {
+      id: "abs", nom: "L'abstinence", icon: "flame",
+      note: "La plus longue série tenue. Une rupture ne l'efface pas : le record reste.",
+      echelles: [
+        echelle("abs", "serie", "Série", SERIE_DIT, JOURS,
+          serieAbs.record || 0, serieAbs.actuelle || 0, PALIERS_SERIE),
+      ],
+    },
+    hNod && {
+      id: "nod", nom: "No D", icon: "shield", depuisEre: true,
+      note: "Le volume : chaque journée tenue compte, isolée ou non.",
+      echelles: [
+        echelle("nod", "mois", "Meilleur mois", MOIS_DIT, JOURS,
+          mNod.record, mNod.actuel, PALIERS_MOIS),
+        echelle("nod", "total", "Total", ["jour en tout", "jours en tout"], JOURS,
+          totalHabitude(hNod, completions), null, PALIERS_TOTAL),
+      ],
+    },
+    // Le sport se fait trois fois par semaine : une série de jours consécutifs
+    // n'y veut rien dire, et son « record » de six était un accident de
+    // calendrier. Il garde la densité et le volume, les deux seules choses
+    // qu'un rythme libre peut mesurer honnêtement.
+    hSport && {
+      id: "sport", nom: "Le sport", icon: "activity", depuisEre: true,
+      note: "Pas de série ici : le sport n'a pas de jour fixe. Ce qui compte, c'est la densité et le nombre.",
+      echelles: [
+        echelle("sport", "mois", "Meilleur mois", ["séance en 30 j", "séances en 30 j"],
+          ["séance", "séances"], mSport.record, mSport.actuel, PALIERS_MOIS_SEANCES),
+        echelle("sport", "total", "Total", ["séance en tout", "séances en tout"],
+          ["séance", "séances"], totalHabitude(hSport, completions), null, PALIERS_TOTAL),
+      ],
+    },
+    {
+      id: "bonnes", nom: "Les bonnes journées", icon: "check", depuisEre: true,
+      note: "Les journées tenues à 75 % ou plus. Pas « ouvert l'application » : tenue.",
+      echelles: [
+        echelle("bonnes", "mois", "Meilleur mois", ["journée en 30 j", "journées en 30 j"],
+          ["journée", "journées"], bonnesMois.record, bonnesMois.actuel, PALIERS_MOIS_JOURNEES),
+        echelle("bonnes", "total", "Total", ["journée en tout", "journées en tout"],
+          ["journée", "journées"], bonnes, null, PALIERS_JOURNEES),
+      ],
+    },
+    {
+      id: "taches", nom: "Les tâches", icon: "listCheck", depuisEre: true,
+      note: "Les tâches terminées, comptées depuis qu'une date de fin est notée.",
+      echelles: [
+        echelle("taches", "total", "Total", ["terminée", "terminées"],
+          ["tâche", "tâches"], faites, null, PALIERS_TOTAL),
+      ],
+    },
   ].filter(Boolean);
 
   // Chaque colonne porte sa prochaine marche : c'est elle qui motive.
   for (const t of brut) {
+    t.paliers = t.echelles.flatMap(e => e.paliers);
     t.gagnees = t.paliers.filter(p => p.gagnee).length;
-    t.prochain = t.paliers.find(p => !p.gagnee) || null;
+    for (const e of t.echelles) e.prochain = e.paliers.find(p => !p.gagnee) || null;
+    t.prochain = t.echelles.map(e => e.prochain).filter(Boolean)
+      .sort((a, b) => b.part - a.part)[0] || null;
+    t.viseFam = (t.echelles.find(e => e.prochain === t.prochain) || {}).fam || "";
   }
   return brut;
 }
 
+// Ce qu'une famille d'échelle mesure, dit une fois pour toutes dans la fiche.
+const FAMILLES = {
+  "Série": "Des jours d'affilée. Un jour manqué repart de zéro — mais le record, lui, est gagné pour toujours.",
+  "Meilleur mois": "Le plus grand nombre de fois dans une fenêtre de trente jours, sur tout ton historique. Un trou ne casse rien : seule la densité compte.",
+  "Total": "Le cumul depuis le 6 décembre. Il ne fait que monter, jamais l'inverse.",
+};
+
 // La grille des médailles. Une COLONNE par thème, comme Nour l'a demandé :
 // « on voit par colonne chacun des domaines avec toutes les médailles que je
 // peux explorer ». Deux colonnes sur téléphone, autant que la place le permet
-// sur un écran large.
+// sur un écran large. Dans la colonne, une ligne par échelle — et sous le
+// record, le chiffre d'aujourd'hui, parce que « 10 jours d'affilée » sans
+// préciser lequel des deux ne veut rien dire.
 const Medailles = ({ liste }) => {
   const [ouvert, setOuvert] = useState(null);
   const gagnees = liste.reduce((n, t) => n + t.gagnees, 0);
@@ -7827,7 +7993,7 @@ const Medailles = ({ liste }) => {
       {viser && (
         <div className="med-suiv">
           <b>Au plus près : {viser.t.nom} — {viser.p.titre}</b>
-          <span>{viser.t.valeur} sur {viser.p.cible}, il en reste {viser.p.reste}.</span>
+          <span>{viser.t.viseFam.toLowerCase()} · il en reste {viser.p.reste}.</span>
           <span className="med-jauge"><i style={{width:`${Math.round(viser.p.part * 100)}%`}}/></span>
         </div>
       )}
@@ -7839,52 +8005,75 @@ const Medailles = ({ liste }) => {
               <Icon name={t.icon} size={13} color={t.gagnees ? C.gold : C.text4}/>
               <span className="mc-nom">{t.nom}</span>
             </div>
-            <div className="mc-val"><b>{t.valeur}</b> {t.mesure}</div>
-            <div className="mc-paliers">
-              {t.paliers.map(p => (
-                <span key={p.id}
-                  className={`mc-p ${p.gagnee ? "on" : p === t.prochain ? "vise" : ""}`}>
-                  <i>{p.cible}</i>
-                  {p === t.prochain && (
-                    <em><u style={{width:`${Math.round(p.part * 100)}%`}}/></em>
-                  )}
-                </span>
-              ))}
-            </div>
+            {t.echelles.map(e => (
+              <div key={e.cle} className="mc-ech">
+                <div className="mc-fam">{e.fam}</div>
+                <div className="mc-val"><b>{e.valeur}</b> {e.mesure}</div>
+                {e.vivant != null && (
+                  <div className="mc-vif">
+                    {e.cle === "serie"
+                      ? <>en ce moment <b>{e.vivant}</b></>
+                      : <>ces 30 jours <b>{e.vivant}</b></>}
+                  </div>
+                )}
+                <div className="mc-paliers">
+                  {e.paliers.map(p => (
+                    <span key={p.id}
+                      className={`mc-p ${p.gagnee ? "on" : p === e.prochain ? "vise" : ""}`}>
+                      <i>{p.cible}</i>
+                      {p === e.prochain && (
+                        <em><u style={{width:`${Math.round(p.part * 100)}%`}}/></em>
+                      )}
+                    </span>
+                  ))}
+                </div>
+              </div>
+            ))}
           </button>
         ))}
       </div>
 
       {fiche && (
         <Modal title={fiche.nom} onClose={()=>setOuvert(null)}>
-          <div style={{display:"flex",flexDirection:"column",gap:14}}>
+          <div style={{display:"flex",flexDirection:"column",gap:16}}>
             <div style={{fontSize:13,color:C.text2,lineHeight:1.6}}>{fiche.note}</div>
             {fiche.depuisEre && (
               <div style={{fontSize:11.5,color:C.text4,lineHeight:1.55}}>
-                Compté depuis le 6 décembre 2026, la reprise de Growth. Ce qui
-                a été coché avant n'entre pas : tu ne voulais pas de ces
-                anciens totaux, et un chiffre auquel on ne croit pas ne sert
-                à rien.
+                Les totaux sont comptés depuis le 6 décembre 2026, la reprise
+                de Growth. Ce qui a été coché avant n'entre pas : tu ne voulais
+                pas de ces anciens cumuls, et un chiffre auquel on ne croit pas
+                ne sert à rien. Les records, eux, gardent tout ton historique.
               </div>
             )}
-            <div style={{fontSize:28,fontWeight:800,letterSpacing:-1,color:C.gold}}>
-              {fiche.valeur} <span style={{fontSize:13,fontWeight:600,color:C.text3}}>{fiche.mesure}</span>
-            </div>
-            <div style={{display:"flex",flexDirection:"column",gap:8}}>
-              {fiche.paliers.map(p => (
-                <div key={p.id} className={`mf-l ${p.gagnee ? "on" : ""}`}>
-                  <span className="mf-j">{p.gagnee ? <Icon name="check" size={12} stroke={3.4}/> : null}</span>
-                  <span className="mf-t">{p.titre}</span>
-                  <span className="mf-e">
-                    {p.gagnee ? "gagnée" : `il en reste ${p.reste}`}
-                  </span>
+            {fiche.echelles.map(e => (
+              <div key={e.cle} style={{display:"flex",flexDirection:"column",gap:8}}>
+                <div className="mf-fam">{e.fam}</div>
+                <div style={{fontSize:12.5,color:C.text3,lineHeight:1.55}}>{FAMILLES[e.fam]}</div>
+                <div style={{display:"flex",alignItems:"baseline",gap:10,flexWrap:"wrap"}}>
+                  <div style={{fontSize:28,fontWeight:800,letterSpacing:-1,color:C.gold}}>
+                    {e.valeur} <span style={{fontSize:13,fontWeight:600,color:C.text3}}>{e.mesure}</span>
+                  </div>
+                  {e.vivant != null && (
+                    <div style={{fontSize:12.5,color:C.text3}}>
+                      {e.cle === "serie" ? "en ce moment" : "ces 30 derniers jours"} <b style={{color:C.text}}>{e.vivant}</b>
+                    </div>
+                  )}
                 </div>
-              ))}
-            </div>
+                {e.paliers.map(p => (
+                  <div key={p.id} className={`mf-l ${p.gagnee ? "on" : ""}`}>
+                    <span className="mf-j">{p.gagnee ? <Icon name="check" size={12} stroke={3.4}/> : null}</span>
+                    <span className="mf-t">{p.titre}</span>
+                    <span className="mf-e">
+                      {p.gagnee ? "gagnée" : `il en reste ${p.reste}`}
+                    </span>
+                  </div>
+                ))}
+              </div>
+            ))}
             <div className="soir-pied">
-              Une médaille gagnée l'est pour toujours : tout se compte en
-              records et en totaux, jamais sur une fenêtre qui glisse. Une
-              mauvaise semaine ne peut donc rien reprendre.
+              Une médaille gagnée l'est pour toujours. Les trois familles
+              mesurent un record ou un cumul, jamais un état du moment : un
+              mauvais mois ne peut rien te reprendre.
             </div>
           </div>
         </Modal>
