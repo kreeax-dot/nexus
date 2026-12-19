@@ -12,11 +12,38 @@
 //
 // Variables (toutes facultatives, à poser sur Vercel) :
 //   AI_API_URL   — par défaut https://text.pollinations.ai/openai
-//   AI_MODEL     — par défaut openai
+//   AI_MODEL     — par défaut openai-fast
 //   AI_API_KEY   — si le fournisseur en exige une (envoyée en Bearer)
 
 const DEFAULT_URL = "https://text.pollinations.ai/openai";
-const DEFAULT_MODEL = "openai";
+
+// Le 18 décembre 2026, l'analyse du soir s'est mise à échouer sans rien dire :
+// l'alias "openai" pointait chez Pollinations vers un modèle retiré
+// ("openai/gpt-6-luna:classic"), et le fournisseur répondait 400. On demande
+// donc le modèle par son VRAI nom, pas par un alias — un alias est une
+// indirection qu'on ne contrôle pas et qui peut casser du jour au lendemain.
+const DEFAULT_MODEL = "openai-fast";
+const MODELS_URL = "https://text.pollinations.ai/models";
+
+// Et si celui-là disparaît à son tour, on va lire la liste des modèles
+// disponibles et on reprend le premier. C'est la seule façon de ne pas
+// dépendre d'un nom écrit en dur : Nour ne peut pas diagnostiquer ça
+// lui-même, et un silence tue le rituel du soir.
+let secoursCache = null;
+async function modeleDeSecours() {
+  if (secoursCache) return secoursCache;
+  try {
+    const r = await fetch(MODELS_URL);
+    if (!r.ok) return null;
+    const liste = await r.json();
+    const nom = Array.isArray(liste) && liste.find(m => m && m.name)?.name;
+    if (nom) secoursCache = nom;
+    return nom || null;
+  } catch { return null; }
+}
+
+const modeleInconnu = (status, message) =>
+  status === 400 && /invalid model|model or alias|unknown model/i.test(message || "");
 
 export default async function handler(req, res) {
   if (req.method !== "POST") {
@@ -24,7 +51,6 @@ export default async function handler(req, res) {
   }
 
   const url = process.env.AI_API_URL || DEFAULT_URL;
-  const model = process.env.AI_MODEL || DEFAULT_MODEL;
   const key = process.env.AI_API_KEY;
 
   let body = req.body;
@@ -35,21 +61,41 @@ export default async function handler(req, res) {
     return res.status(400).json({ error: "messages manquant" });
   }
 
-  try {
-    const upstream = await fetch(url, {
+  // L'ordre compte : une variable posée sur Vercel passe avant tout, puis un
+  // modèle demandé explicitement par la page (essai), puis le défaut. Un alias
+  // périmé venant d'un vieux bundle est rattrapé plus bas, au premier 400.
+  const model = process.env.AI_MODEL || body?.model || DEFAULT_MODEL;
+
+  const demander = async (nomModele) => {
+    const r = await fetch(url, {
       method: "POST",
       headers: {
         "Content-Type": "application/json",
         ...(key ? { Authorization: `Bearer ${key}` } : {}),
       },
       body: JSON.stringify({
-        model: body.model || model,
+        model: nomModele,
         messages: body.messages,
         max_tokens: body.max_tokens || 500,
       }),
     });
+    return { r, text: await r.text() };
+  };
 
-    const text = await upstream.text();
+  try {
+    // Le navigateur peut envoyer un alias périmé (une page ouverte depuis des
+    // jours garde son ancien bundle) : c'est le serveur qui tranche.
+    let { r: upstream, text } = await demander(model);
+
+    if (!upstream.ok && upstream.status === 400) {
+      let msg = null;
+      try { msg = JSON.parse(text)?.error?.message || null; } catch { /* pas du JSON */ }
+      if (modeleInconnu(400, msg)) {
+        const autre = await modeleDeSecours();
+        if (autre && autre !== model) ({ r: upstream, text } = await demander(autre));
+      }
+    }
+
     if (!upstream.ok) {
       // On remonte un code exploitable par l'interface plutôt qu'un simple
       // numéro HTTP : « réessaie dans 20 s » et « le service est tombé » ne se
