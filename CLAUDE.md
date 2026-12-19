@@ -1186,7 +1186,36 @@ Trois réponses, et il faut les trois :
    48 nuits d'avril à septembre — pas un nouveau champ : une deuxième façon
    de noter la même chose est une façon de ne plus savoir laquelle fait foi.
 
+## Montrer l'application à quelqu'un (19 décembre 2026)
+
+Nour : « au cas où je suis avec quelqu'un à qui je veux présenter l'app et je
+ne veux pas montrer la partie abstinence, et pareil pour prière, les faire
+cacher ensemble. » Un interrupteur dans Moi → Sécurité (`DISCRET_CLE`), et
+trois décisions :
+
+- **Un seul interrupteur pour les deux cartes.** Au moment où l'on tend
+  l'écran, on n'ouvre pas un panneau de réglages pour cocher ligne par ligne.
+- **On cache, on n'efface pas.** Les cases restent cochées, la série continue
+  de courir, les scores, le jardin, les médailles et les analyses ne bougent
+  pas d'un chiffre. Une démonstration de deux minutes ne doit pas trouer
+  l'historique.
+- **En local, par appareil**, comme le code et le répit. Le rideau tiré sur
+  le téléphone qu'on tend ne se tire pas sur les autres, et rien de ce sujet
+  n'a besoin de partir dans la base. L'interrupteur prévient à l'écran qu'il
+  reste tiré jusqu'à ce qu'on le rouvre.
+
 ## Pièges connus
+
+- **Une transformation identité casse `position:fixed`.** Les blocs de la
+  mosaïque entrent par l'animation `fadeIn`, qui finit sur `transform:none` —
+  mais le navigateur calcule `matrix(1, 0, 0, 1, 0, 0)`, une identité qui ne
+  déplace rien et qui suffit pourtant à faire de la cellule le repère de tout
+  ce qui est `fixed` dedans. La feuille de l'abstinence s'ouvrait donc à
+  cheval sur l'écran : mesurée à 544 × 250 px au lieu de 594 × 869, avec un
+  panneau de 799 px qui débordait au-dessus, sans titre ni bouton de
+  fermeture. **`Modal` est posé dans `<body>` par `createPortal`**, hors de
+  portée de tout ancêtre. Ne pas « simplifier » en le remettant dans l'arbre :
+  la prochaine carte animée ramènerait le bug, ailleurs.
 
 - **`useFS` écrit SANS `{ merge: true }`, et c'est voulu.** Firestore fusionne
   les maps en profondeur : avec `merge`, une clé retirée de l'objet local

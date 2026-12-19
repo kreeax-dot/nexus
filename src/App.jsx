@@ -1,4 +1,8 @@
 import { Fragment, useId, useState, useEffect, useRef, useCallback, useMemo } from "react";
+// Les feuilles sont posées dans <body> et non la ou le code les ecrit : voir
+// le commentaire de Modal. Sans ca, une feuille ouverte depuis une carte de
+// la mosaique s'affiche a cheval sur l'ecran.
+import { createPortal } from "react-dom";
 // Le calcul des associations vit à part : c'est la seule partie de
 // l'application qu'on ne peut pas vérifier en regardant l'écran, donc la
 // seule qui a des tests (node scripts/test-stats.mjs).
@@ -742,7 +746,22 @@ const Modal = ({title,onClose,children,wide=false}) => {
     };
   }, []);
 
-  return (
+  // POURQUOI UN PORTAIL, et c'est un vrai bug qui a mordu le 19 decembre 2026.
+  // `position:fixed` ne se repere sur l'ecran QUE si aucun ancetre ne porte
+  // une transformation. Or les blocs de la mosaique entrent par l'animation
+  // `fadeIn`, qui finit sur `transform:none` mais que le navigateur calcule
+  // comme `matrix(1,0,0,1,0,0)` — une identite, qui ne deplace rien et qui
+  // suffit pourtant a faire de la cellule le repere de tout ce qui est fixe
+  // dedans. Mesure faite sur la feuille de l'abstinence : au lieu de couvrir
+  // 594x869, elle occupait 544x250 a 410 px du haut, et son panneau de 799 px
+  // debordait au-dessus de l'ecran. On voyait le contenu a cheval sur la page,
+  // sans titre ni bouton de fermeture.
+  //
+  // Decaler l'animation ou retirer le transform marcherait le temps qu'on
+  // oublie : la prochaine carte animee ramenerait le bug. Poser la feuille
+  // dans <body> la met hors de portee de tout ancetre, pour toujours et pour
+  // toutes les feuilles de l'application.
+  const vue = (
   <div style={{position:"fixed",inset:0,background:"rgba(2,4,8,0.74)",backdropFilter:"blur(10px)",WebkitBackdropFilter:"blur(10px)",zIndex:500,display:"flex",alignItems:"flex-end",justifyContent:"center",animation:"fadeIn .18s ease-out"}} onClick={onClose}>
     <div style={{
       background:C.card,
@@ -765,6 +784,7 @@ const Modal = ({title,onClose,children,wide=false}) => {
     </div>
   </div>
   );
+  return typeof document === "undefined" ? vue : createPortal(vue, document.body);
 };
 
 // Le haut de TOUTES les pages, calqué sur l'accueil : la même aurore, le
@@ -2300,6 +2320,41 @@ const BIO_CLE   = "growth_bio";
 const BIO_NON   = "growth_bio_refuse";
 const VU_CLE    = "growth_vu";
 const PIN_DEFAUT = "0302";
+
+// ── LE MODE DISCRET ────────────────────────────────────────────────────
+// Nour montre Growth a quelqu'un, et deux cartes de l'accueil ne regardent
+// que lui : la serie d'abstinence et les cinq prieres. L'une dit une lutte
+// intime, l'autre une pratique religieuse — on n'a pas a choisir entre
+// tendre son telephone et les exposer.
+//
+// Trois decisions :
+//  * UN seul interrupteur pour les deux. Il l'a demande ainsi, et c'est
+//    juste : au moment ou l'on tend l'ecran, on n'ouvre pas un panneau de
+//    reglages pour cocher ligne par ligne.
+//  * ON CACHE, ON N'EFFACE PAS. Les cases restent cochees, la serie continue
+//    de courir, les scores, le jardin, les medailles et les analyses ne
+//    bougent pas d'un chiffre. C'est un rideau, pas une suppression — sinon
+//    une demonstration de deux minutes trouerait l'historique.
+//  * EN LOCAL, par appareil (comme le code et le repit). Le rideau tire sur
+//    le telephone qu'on tend ne doit pas se tirer sur les autres, et rien de
+//    ce qui touche a ce sujet n'a besoin de partir dans la base.
+const DISCRET_CLE = "growth_discret";
+const estDiscret = () => ls.get(DISCRET_CLE) === "1";
+
+// Un petit abonnement maison : l'interrupteur vit dans Moi > Securite et ce
+// qu'il cache vit sur l'accueil. Sans ca il faudrait recharger la page pour
+// voir l'effet, et on ne saurait pas si le rideau est bien tire avant de
+// tendre le telephone.
+const ecouteursDiscret = new Set();
+const poserDiscret = (v) => {
+  if (v) ls.set(DISCRET_CLE, "1"); else ls.del(DISCRET_CLE);
+  for (const f of ecouteursDiscret) f(v);
+};
+const useDiscret = () => {
+  const [v, setV] = useState(estDiscret);
+  useEffect(() => { ecouteursDiscret.add(setV); return () => { ecouteursDiscret.delete(setV); }; }, []);
+  return v;
+};
 // UNE SEMAINE, par appareil. C'était deux heures ; Nour l'a redemandé le
 // 17 décembre 2026 parce que c'était encore trop souvent. Growth s'ouvre dix
 // fois par jour — cocher une habitude, ajouter une tâche — et un code à
@@ -3058,6 +3113,9 @@ const FeuilleSemaine = ({ semaine, valeur, onPoser, onEffacer, onFermer }) => {
 function TodayTab({habits,completions,toggle,activeDayKey,setActiveDayKey,score,body,tasks,setTasks,workSess,persRoutines,setPersRoutines,streaks,setStreaks,setTab}) {
   const [viewDay, setViewDay] = useState(activeDayKey);
   const today = todayStr();
+  // Le rideau de Moi > Sécurité. Il ne cache que l'affichage : tout ce qui
+  // est compté continue de l'être.
+  const discret = useDiscret();
   // Les cinq prières : l'habitude elle-même, et la semaine en cours. On
   // nomme l'habitude, pas le bloc spirituel — « 2 sur 20 » ne désigne rien.
   const hPriere = useMemo(
@@ -3405,7 +3463,7 @@ function TodayTab({habits,completions,toggle,activeDayKey,setActiveDayKey,score,
             priorité numéro un, et elle était noyée dans « Spiritual 2/5 ».
             La rangée des sept jours est reprise de la vidéo : on voit la
             semaine d'un coup, et on touche un jour pour y aller. */}
-        {hPriere && (
+        {hPriere && !discret && (
           <Card className="bt bt-serre l2">
             <div className="bt-ent" style={{marginBottom:0}}>
               <Icon name="moon" size={13} color={C.gold}/>
@@ -3417,10 +3475,14 @@ function TodayTab({habits,completions,toggle,activeDayKey,setActiveDayKey,score,
           </Card>
         )}
 
-        {/* LA SÉRIE, avec sa frise de jalons. */}
-        <div className="l2">
-          <AbstinenceCard streaks={streaks} setStreaks={setStreaks} jour={viewDay}/>
-        </div>
+        {/* LA SÉRIE, avec sa frise de jalons. Cachée en mode discret, avec
+            les prières : voir DISCRET_CLE. Rien n'est effacé, le compteur
+            continue de courir derrière le rideau. */}
+        {!discret && (
+          <div className="l2">
+            <AbstinenceCard streaks={streaks} setStreaks={setStreaks} jour={viewDay}/>
+          </div>
+        )}
 
         {workMin > 0 && (
           <Card className="bt l2">
@@ -9236,7 +9298,9 @@ const AbstinenceCard = ({ streaks, setStreaks, jour }) => {
               </div>
             </div>
 
-            {a.series.length > 0 && (
+            {a.series.length > 0 && (() => {
+              const iRecord = a.record > 0 ? a.series.indexOf(a.record) : -1;
+              return (
               <div>
                 <div style={{fontSize:11,letterSpacing:1.2,color:C.text4,fontWeight:700,marginBottom:8}}>LES SÉRIES</div>
                 <div style={{display:"flex",flexDirection:"column",gap:6}}>
@@ -9245,11 +9309,11 @@ const AbstinenceCard = ({ streaks, setStreaks, jour }) => {
                       display:"flex",alignItems:"center",gap:10,padding:"9px 12px",borderRadius:R.sm,
                       background:C.card2,border:`1px solid ${C.border}`,
                     }}>
-                      <span style={{fontSize:15,fontWeight:800,color:a.series[i] === a.record ? C.gold : C.text2,
+                      <span style={{fontSize:15,fontWeight:800,color:i === iRecord ? C.gold : C.text2,
                                     minWidth:34,...T.num}}>{a.series[i]} j</span>
                       <span style={{fontSize:12,color:C.text3,flex:1,minWidth:0}}>
                         rupture le {fmtShort(c)}
-                        {a.series[i] === a.record && " · meilleure série"}
+                        {i === iRecord && " · meilleure série"}
                       </span>
                       <IconBtn name="x" onClick={()=>retirer(c)} title="Retirer cette rupture (erreur de saisie)"/>
                     </div>
@@ -9263,7 +9327,7 @@ const AbstinenceCard = ({ streaks, setStreaks, jour }) => {
                   </div>
                 </div>
               </div>
-            )}
+            );})()}
 
             <div style={{fontSize:12,color:C.text4,lineHeight:1.55}}>
               Le compteur alimente les analyses : tu verras si tes séries vont avec
@@ -9337,6 +9401,7 @@ function SecuriteSection({back}) {
   const [msg, setMsg]       = useState("");
   const [bioOk, setBioOk]   = useState(false);
   const [posee, setPosee]   = useState(bioPosee());
+  const discret = useDiscret();
 
   useEffect(() => { let vivant = true;
     bioPossible().then(v => { if (vivant) setBioOk(v); });
@@ -9402,6 +9467,45 @@ function SecuriteSection({back}) {
             </div>
             {msg && <div style={{fontSize:12,color:C.green,marginBottom:12}}>{msg}</div>}
             <Btn onClick={()=>{setEtape("ancien");setMsg("");}} style={{width:"100%"}}>Changer le code</Btn>
+          </Card>
+
+          <Card>
+            <div style={{display:"flex",alignItems:"center",gap:12,marginBottom:4}}>
+              <Icon name="moon" size={18} color={C.gold}/>
+              <div style={{fontSize:14,fontWeight:700}}>Montrer l'application</div>
+            </div>
+            <div style={{fontSize:12,color:C.text3,lineHeight:1.55,margin:"8px 0 14px"}}>
+              Cache la série d'abstinence et les cinq prières sur l'accueil, le temps
+              de tendre ton téléphone à quelqu'un. Rien n'est effacé : les cases
+              restent cochées, la série continue, tes scores et tes médailles ne
+              bougent pas.
+            </div>
+            <button onClick={()=>poserDiscret(!discret)} style={{
+              width:"100%",display:"flex",alignItems:"center",justifyContent:"space-between",
+              gap:12,padding:"12px 14px",borderRadius:R.sm,fontFamily:FONT,cursor:"pointer",
+              background: discret ? `rgba(${GOLD_RGB},.10)` : "transparent",
+              border:`1px solid ${discret ? `rgba(${GOLD_RGB},.32)` : C.border2}`,
+            }}>
+              <span style={{fontSize:13,fontWeight:700,color: discret ? C.gold : C.text2}}>
+                {discret ? "Les deux cartes sont cachées" : "Tout est visible"}
+              </span>
+              <span aria-hidden="true" style={{
+                width:42,height:25,borderRadius:99,flexShrink:0,position:"relative",
+                background: discret ? C.gold : C.border2,
+                transition:"background .22s var(--spring)",
+              }}>
+                <span style={{
+                  position:"absolute",top:3,left:3,width:19,height:19,borderRadius:"50%",
+                  background: discret ? ON_GOLD : C.text3,
+                  transform: discret ? "translateX(17px)" : "none",
+                  transition:"transform .22s var(--spring), background .22s",
+                }}/>
+              </span>
+            </button>
+            <div style={{fontSize:11,color:C.text4,marginTop:10,lineHeight:1.5}}>
+              Le rideau ne vaut que sur ce téléphone, et il reste tiré jusqu'à ce que
+              tu le rouvres ici.
+            </div>
           </Card>
 
           <Card>
