@@ -259,6 +259,40 @@ Ces motifs trahissent une interface produite sans décision :
 Le dernier point est le plus utile au quotidien : **avant d'ajouter un signal
 visuel, vérifier que l'information n'est pas déjà donnée ailleurs.**
 
+## Le resserrage du 19 décembre 2026
+
+Nour a envoyé un guide de style « Linear » en demandant de s'en inspirer. Il
+contredisait la charte sur trois points — Inter, un primaire violet, un accent
+bleu — et DESIGN.md relève justement les dégradés violet-bleu comme un motif
+d'interface produite sans décision. On n'a donc rien pris de sa palette ni de
+sa typographie. Ce qu'il fait bien, en revanche, c'est le *métier* : des
+surfaces sombres qui ne brillent pas, un filet d'un pixel qui se voit, des
+angles francs, et une réponse immédiate à la souris. Quatre réglages, tous
+dans les jetons :
+
+- **Rayons resserrés d'environ 20 %** : `R` passe de 10/14/18/24 à
+  8/12/16/20. C'est le réglage qui change le plus l'impression d'ensemble —
+  un angle franc se lit comme un outil, un angle très rond comme un jouet.
+  On ne descend pas aux 6/8/12 d'une application de bureau : Growth s'ouvre
+  sur un iPhone, et les formes d'iOS restent la référence.
+- **Filets relevés** : `.07` → `.09`, `.13` → `.16`. À 7 % le filet
+  disparaissait sur le noir et c'était l'ombre qui faisait le bord, donc un
+  bord flou.
+- **`.surface` aplatie** : l'arête de lumière intérieure est retirée et le
+  dégradé réduit de moitié. Elle disait la même chose quatre fois — dégradé,
+  filet, arête, ombre — ce qui est précisément le motif « un filet d'un pixel
+  doublé d'une ombre large » listé plus bas.
+- **Survol réservé à la souris** (`@media (hover:hover) and (pointer:fine)`).
+  Sur un téléphone un `:hover` se colle après le tap et la ligne reste
+  allumée. Le geste est le plus discret possible : le filet s'éclaire, rien
+  ne bouge — sur une liste de vingt lignes, un soulèvement fait une vague.
+
+**Et le bandeau de priorité des tâches est parti.** Chaque carte portait un
+liseré de trois pixels, rouge ou orange, à côté d'une pastille qui disait
+déjà « HAUTE » ou « MOYENNE ». La même information deux fois, et quinze
+lignes rayées de rouge font une liste qu'on cesse de lire. La pastille suffit.
+L'étiquette « en retard » reste : elle, dit autre chose.
+
 ## Le toucher (17 décembre 2026)
 
 Chaque bouton s'enfonce de 3 % sous le doigt (`button:active{transform:

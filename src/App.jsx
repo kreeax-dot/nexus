@@ -197,8 +197,8 @@ const C = {
   card:   "rgba(30, 30, 34, 0.55)",   // verre (exige backdrop-filter)
   cardS:  "#17171B",                  // carte opaque, pour les petits éléments
   card2:  "#121216",                  // cartes imbriquées
-  border: "rgba(255,255,255,0.07)",   // filet
-  border2:"rgba(255,255,255,0.13)",   // filet appuyé
+  border: "rgba(255,255,255,0.09)",   // filet
+  border2:"rgba(255,255,255,0.16)",   // filet appuyé
 
   // Texte — quatre niveaux, comme les labels iOS
   text:   "#F5F5F7",
@@ -234,14 +234,14 @@ const T = {
   body:    {fontSize:15, fontWeight:500, letterSpacing:-0.15,lineHeight:1.45},
   sub:     {fontSize:13, fontWeight:500, letterSpacing:-0.05,lineHeight:1.4},
   foot:    {fontSize:12, fontWeight:600, letterSpacing:0,    lineHeight:1.35},
-  caption: {fontSize:11, fontWeight:600, letterSpacing:0.3,  lineHeight:1.3},
+  caption: {fontSize:11, fontWeight:600, letterSpacing:0.5,  lineHeight:1.3},
   // Pour les chiffres qui changent (scores, compteurs) : chasse fixe, sinon
   // la valeur tremble d'un rendu à l'autre.
   num:     {fontVariantNumeric:"tabular-nums", fontFeatureSettings:'"tnum"'},
 };
 
 // Rayons — alignés sur les formes iOS (continues, généreuses).
-const R = {sm:10, md:14, lg:18, xl:24, pill:999};
+const R = {sm:8, md:12, lg:16, xl:20, pill:999};
 
 // La police de l'interface de référence est SF Pro — celle d'iOS. Sur
 // l'iPhone et sur le Mac elle est déjà installée : on la demande par son nom
@@ -1085,12 +1085,10 @@ const Feuille = () => (
            clair, une ombre portée courte. */
         .surface{
           background:
-            linear-gradient(180deg, rgba(255,255,255,0.055), rgba(255,255,255,0.018) 46%, rgba(255,255,255,0.008)),
+            linear-gradient(180deg, rgba(255,255,255,0.032), rgba(255,255,255,0.010) 52%, rgba(255,255,255,0)),
             ${C.cardS};
           border:1px solid ${C.border};
-          box-shadow:
-            0 1px 0 rgba(255,255,255,.055) inset,
-            0 10px 24px -18px rgba(0,0,0,.9);
+          box-shadow:0 8px 20px -18px rgba(0,0,0,.95);
         }
 
         /* .glass — le vrai verre, réservé au châssis fixe. La saturation
@@ -1119,13 +1117,11 @@ const Feuille = () => (
         .growth-card{ }
         .growth-card.glass{
           background:
-            linear-gradient(180deg, rgba(255,255,255,0.055), rgba(255,255,255,0.018) 46%, rgba(255,255,255,0.008)),
+            linear-gradient(180deg, rgba(255,255,255,0.032), rgba(255,255,255,0.010) 52%, rgba(255,255,255,0)),
             ${C.cardS};
           backdrop-filter:none;-webkit-backdrop-filter:none;
           border:1px solid ${C.border};
-          box-shadow:
-            0 1px 0 rgba(255,255,255,.055) inset,
-            0 10px 24px -18px rgba(0,0,0,.9);
+          box-shadow:0 8px 20px -18px rgba(0,0,0,.95);
         }
         button, .growth-card[role="button"], [role="button"]{
           -webkit-tap-highlight-color:transparent;
@@ -1139,8 +1135,25 @@ const Feuille = () => (
           button:not(:disabled):active,.parcelle:active,.med:active,
           .growth-card.lift:active{transform:none}
         }
-        .growth-card.lift{transition:transform .22s var(--spring), border-color .2s}
-        .growth-card.lift:hover{transform:translateY(-2px);border-color:${C.border2}}
+        .growth-card.lift{transition:transform .18s var(--spring), border-color .14s var(--quick)}
+
+        @media (hover:hover) and (pointer:fine){
+          .growth-card.lift:hover{transform:translateY(-2px);border-color:${C.border2}}
+          /* Toute surface sur laquelle on peut cliquer repond au survol.
+             C'est la difference la plus nette entre une page et une
+             application sur un ordinateur, et elle ne coute rien au
+             telephone, qui n'entre jamais dans cette regle. */
+          .surface[role="button"]:hover, button.surface:hover,
+          .growth-card[role="button"]:hover{
+            border-color:${C.border2};
+            background:
+              linear-gradient(180deg, rgba(255,255,255,0.055), rgba(255,255,255,0.020) 52%, rgba(255,255,255,0.004)),
+              ${C.cardS};
+          }
+          .surface[role="button"], button.surface, .growth-card[role="button"]{
+            transition:border-color .14s var(--quick), background .14s var(--quick);
+          }
+        }
 
         /* ── L'AURORE ──────────────────────────────────────────────────────
            La signature de l'application. Une lueur qui monte du haut de
@@ -4458,15 +4471,13 @@ const TaskCard = ({task,setTasks,onEdit,onAssignToday,triable=false,glisse=false
     <Card style={{
       padding:12,
       position:"relative",
-      // Left-border accent colored by priority — subtle for low, strong for high.
-      borderLeft: task.done
-        ? `1px solid ${C.border}`
-        : prio === "high"
-          ? `3px solid ${C.red}`
-          : prio === "medium"
-            ? `3px solid ${C.orange}`
-            : `3px solid ${C.grey}66`,
-      paddingLeft: task.done ? 12 : 10,
+      // PAS de bandeau de couleur sur le cote. L'importance est deja dite par
+      // sa pastille, juste a cote du titre : un liseré de trois pixels en plus
+      // est la meme information une seconde fois, et quinze lignes rayees de
+      // rouge et d'orange font une liste qu'on ne lit plus. DESIGN.md le
+      // releve nommement — « un bandeau de couleur sur le cote d'un element
+      // deja arrondi » et « la meme information dite trois fois ». Le retard,
+      // lui, garde son etiquette : c'est une autre information.
       opacity: glisse ? 0.55 : 1,
       transform: glisse ? "scale(1.02)" : "none",
       boxShadow: glisse ? `0 14px 34px -14px rgba(0,0,0,.8)` : undefined,
@@ -6812,7 +6823,12 @@ function mockReply(msg, sc, bodyT, tasks, sportLog, habits, nuitH) {
 // tout ce qui est préfixé VITE_ est visible dans le bundle. Une clé se pose
 // côté serveur, dans AI_API_KEY, jamais ici.
 const AI_URL   = import.meta.env.VITE_AI_API_URL   || "/api/ai";
-const AI_MODEL = import.meta.env.VITE_AI_MODEL     || "openai";
+// Le navigateur ne choisit PLUS le modèle : c'est le relais qui tranche.
+// Une page ouverte depuis des jours garde son ancien bundle, donc un nom écrit
+// ici survit à sa correction — et le 18 décembre 2026 c'est exactement ce qui
+// a cassé l'analyse du soir, l'alias "openai" ayant cessé d'exister chez le
+// fournisseur. VITE_AI_MODEL reste là pour forcer un modèle en essai.
+const AI_MODEL = import.meta.env.VITE_AI_MODEL || null;
 
 async function callAI({system, history, signal}) {
   const messages = [
@@ -6822,7 +6838,7 @@ async function callAI({system, history, signal}) {
   const res = await fetch(AI_URL, {
     method: "POST",
     headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({ model: AI_MODEL, messages, max_tokens: 500 }),
+    body: JSON.stringify({ ...(AI_MODEL ? { model: AI_MODEL } : {}), messages, max_tokens: 500 }),
     signal,
   });
   if (!res.ok) {
