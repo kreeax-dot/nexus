@@ -134,3 +134,57 @@ export async function texteRappel(quand) {
     corps: morceaux.length ? morceaux.join("\n\n") : vide,
   };
 }
+
+// ─── LES RAPPELS POSÉS SUR UNE TÂCHE ─────────────────────────────────────────
+// Nour, le 21 décembre 2026 : « je choisis quand je suis sur une tâche si je
+// fais envoyer une notification, et je peux set up la date et l'heure. »
+//
+//   rappel : { heure: "HH:MM", date: "YYYY-MM-DD" }
+//
+// Le JOUR : `rappel.date` s'il est posé, sinon le jour où la tâche est prévue.
+// Une tâche qui revient ignore `date` et se rappelle à CHAQUE fois qu'elle
+// revient — c'est tout l'intérêt d'une routine à durée déterminée, et poser
+// trente dates à la main serait exactement ce qu'on cherche à éviter.
+//
+// LA FENÊTRE D'UNE HEURE, et c'est le point important. Le planificateur passe
+// tous les quarts d'heure : un rappel posé à 9 h 00 part donc entre 9 h 00 et
+// 9 h 15, jamais à la seconde. L'heure se choisit par quarts d'heure dans
+// l'application, pour ne pas promettre une précision qui n'existe pas. On
+// accepte quand même tout retard jusqu'à une heure : GitHub Actions peut
+// sauter un passage, et un rappel en retard vaut mieux qu'un rappel perdu.
+// Le dédoublonnage (une clé par tâche et par jour) interdit le doublon.
+const FENETRE_RAPPEL = 60;
+
+export function rappelsTaches(taches, minutes, jour) {
+  const out = [];
+  for (const t of Array.isArray(taches) ? taches : []) {
+    if (!t || t.done || !t.id) continue;
+    const h = String(t.rappel?.heure || "");
+    if (!/^\d{1,2}:\d{2}$/.test(h)) continue;
+
+    const quand = t.repete ? t.scheduledFor : (t.rappel.date || t.scheduledFor);
+    if (quand !== jour) continue;
+
+    const [hh, mm] = h.split(":").map(Number);
+    const pose = hh * 60 + mm;
+    if (minutes < pose || minutes >= pose + FENETRE_RAPPEL) continue;
+
+    const titre = String(t.title || "").trim();
+    if (titre.length < 2) continue;
+
+    // Le corps dit ce qui aide à décider maintenant : le projet, et la
+    // limite. Pas « tâche à faire » — la notification le dit déjà.
+    const bouts = [];
+    if (t.project) bouts.push(String(t.project));
+    if (t.due === jour) bouts.push("dernier jour");
+    else if (t.due && t.due > jour) bouts.push("jusqu'au " + court(t.due));
+    else if (t.due && t.due < jour) bouts.push("dépassé depuis le " + court(t.due));
+
+    out.push({
+      cle: `t:${t.id}`,
+      titre,
+      corps: bouts.join(" · ") || "C'est l'heure.",
+    });
+  }
+  return out;
+}

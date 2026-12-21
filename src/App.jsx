@@ -274,6 +274,7 @@ const ICONS = {
   calendar: <><rect x="3" y="4" width="18" height="18" rx="2"/><line x1="16" y1="2" x2="16" y2="6"/><line x1="8" y1="2" x2="8" y2="6"/><line x1="3" y1="10" x2="21" y2="10"/></>,
   calendarPlus: <><rect x="3" y="4" width="18" height="18" rx="2"/><line x1="16" y1="2" x2="16" y2="6"/><line x1="8" y1="2" x2="8" y2="6"/><line x1="3" y1="10" x2="21" y2="10"/><line x1="12" y1="14" x2="12" y2="18"/><line x1="10" y1="16" x2="14" y2="16"/></>,
   clock: <><circle cx="12" cy="12" r="10"/><polyline points="12 6 12 12 16 14"/></>,
+  bell: <><path d="M18 8a6 6 0 0 0-12 0c0 7-3 9-3 9h18s-3-2-3-9"/><path d="M13.7 21a2 2 0 0 1-3.4 0"/></>,
   target: <><circle cx="12" cy="12" r="10"/><circle cx="12" cy="12" r="6"/><circle cx="12" cy="12" r="2"/></>,
   flame: <path d="M8.5 14.5A2.5 2.5 0 0 0 11 12c0-1.38-.5-2-1-3-1.07-2.14-.22-4.05 2-6 .5 2.5 2 4.9 4 6.5 2 1.6 3 3.5 3 5.5a7 7 0 1 1-14 0c0-1.15.43-2.3 1-3a2.5 2.5 0 0 0 2.5 2.5z"/>,
   droplet: <path d="M12 2.69l5.66 5.66a8 8 0 1 1-11.31 0z"/>,
@@ -463,6 +464,75 @@ const isActiveOn = (h, dk) => {
 // conversion, un dimanche ouvrirait une semaine neuve et un objectif tenu du
 // lundi au samedi repasserait à zéro la veille au soir.
 const dowMon      = (dk) => (parseDate(dk).getDay() + 6) % 7;   // 0 = lundi
+
+// ─── UNE TÂCHE QUI REVIENT ────────────────────────────────────────────────────
+// Nour, le 21 décembre 2026 : « je dois réviser mon examen VTC pendant 1 mois,
+// que ça revienne tous les jours, je peux choisir le nombre de jours par
+// semaine, et je mets la date limite. »
+//
+// C'est une routine, mais ce n'est PAS une habitude, et il a raison de le dire
+// lui-même. Une habitude est ce qu'il veut tenir pour toujours : elle entre
+// dans le score, dans le jardin, dans les médailles, et elle n'a pas de fin.
+// Réviser un examen pendant un mois n'a rien à y faire — ça gonflerait son
+// score pendant quatre semaines puis laisserait un trou le jour de l'examen.
+//
+// Donc : UNE SEULE tâche, qui se déplace. Quand il la coche, elle ne part pas
+// dans « Terminées » : la date du jour est notée dans `faits` et « À faire le »
+// avance au prochain jour prévu. Elle ne finit vraiment qu'à la dernière
+// occurrence. Une seule ligne dans la liste au lieu de trente, rien à nettoyer
+// quand c'est passé, et le compte des fois faites tient dans la tâche.
+//
+//   repete : { jours: [0..6, lundi = 0], fin: "YYYY-MM-DD" }
+//   faits  : ["2026-12-21", …]
+const JOURS_L = ["L", "M", "M", "J", "V", "S", "D"];
+
+// Le prochain jour prévu APRÈS celui-ci. On ne cherche pas plus loin que deux
+// semaines : au-delà, c'est que la liste des jours est vide, donc qu'il n'y a
+// pas de prochaine fois.
+const prochaineFois = (r, apres) => {
+  if (!r || !Array.isArray(r.jours) || !r.jours.length) return "";
+  for (let i = 1; i <= 14; i++) {
+    const j = addDays(apres, i);
+    if (r.fin && j > r.fin) return "";
+    if (r.jours.includes(dowMon(j))) return j;
+  }
+  return "";
+};
+
+// Combien de fois elle revient encore, bornes comprises. Sert à écrire
+// « reste 18 fois » : un compte à rebours dit mieux qu'une date si l'on est au
+// début ou à la fin.
+const foisRestantes = (r, depuis) => {
+  if (!r || !Array.isArray(r.jours) || !r.jours.length || !r.fin || depuis > r.fin) return 0;
+  let n = 0;
+  for (let j = depuis; j <= r.fin && n < 500; j = addDays(j, 1))
+    if (r.jours.includes(dowMon(j))) n++;
+  return n;
+};
+
+// Cocher une tâche, la règle complète et au SEUL endroit : l'accueil et
+// l'onglet Tâches la cochaient chacun à leur façon, et celui de l'accueil
+// oubliait même `doneAt` — donc la revue ne comptait pas une tâche finie
+// depuis l'accueil.
+const cocher = (t, jour) => {
+  if (t.done) return {...t, done:false, doneAt:""};
+  if (t.repete) {
+    const faits = (t.faits || []).includes(jour) ? t.faits : [...(t.faits||[]), jour];
+    const base = t.scheduledFor && t.scheduledFor > jour ? t.scheduledFor : jour;
+    const suivant = prochaineFois(t.repete, base);
+    return suivant
+      ? {...t, faits, scheduledFor: suivant, todayFor: ""}
+      : {...t, faits, done:true, doneAt:jour};
+  }
+  return {...t, done:true, doneAt:jour};
+};
+
+const resumeRepete = (r) => {
+  if (!r || !Array.isArray(r.jours) || !r.jours.length) return "";
+  if (r.jours.length === 7) return "tous les jours";
+  if (r.jours.length === 5 && [0,1,2,3,4].every(j => r.jours.includes(j))) return "en semaine";
+  return `${r.jours.length}× par semaine`;
+};
 const weekStartOf = (dk) => addDays(dk, -dowMon(dk));
 const weekDaysOf  = (dk) => { const st = weekStartOf(dk); return Array.from({length:7},(_,i)=>addDays(st,i)); };
 const daysLeftIn  = (dk) => 7 - dowMon(dk);   // dk inclus
@@ -3271,7 +3341,7 @@ function TodayTab({habits,completions,toggle,activeDayKey,setActiveDayKey,score,
   const ouvrirMatin = rMatinActive && !matinEcarte && !faite("morning", today);
 
   const toggleCat = c => setCollapsed(p => ({...p, [c]: !p[c]}));
-  const toggleTask = (id) => setTasks(p => (p||[]).map(t => t.id===id ? {...t, done:!t.done} : t));
+  const toggleTask = (id) => setTasks(p => (p||[]).map(t => t.id===id ? cocher(t, todayStr()) : t));
 
   return (
     <div style={{display:"flex",flexDirection:"column",gap:14,animation:"fadeIn .3s"}}>
@@ -3914,7 +3984,7 @@ function TasksTab({tasks,setTasks,projects,setProjects,notes,setNotes}) {
   // le 9, échéance le 10. Une seule date ne pouvait pas dire ça — et comme
   // c'est `scheduledFor` qui portait l'étiquette « Échéance », une tâche
   // planifiée tôt avait l'air en retard dès le lendemain.
-  const empty = {title:"",priority:"medium",project:"",scheduledFor:"",due:"",notes:""};
+  const empty = {title:"",priority:"medium",project:"",scheduledFor:"",due:"",notes:"",repete:null,rappel:null};
   const [d, setD] = useState(empty);
 
   // Deux vues pour un même endroit : ce qui a une date, et ce qui n'en a pas
@@ -4304,18 +4374,18 @@ function TasksTab({tasks,setTasks,projects,setProjects,notes,setNotes}) {
           </div>
           <div style={{display:"flex",flexDirection:"column",gap:8}}>
             {ts.map(t => <TaskCard key={t.id} task={t} setTasks={setTasks} onAssignToday={()=>assignToToday(t.id)}
-              onEdit={()=>{setD({title:t.title,priority:normPrio(t.priority||t.urgency),project:t.project||"",scheduledFor:t.scheduledFor||"",due:t.due||"",notes:t.notes||""});setEditTask(t);setForm("edit");}}
+              onEdit={()=>{setD({title:t.title,priority:normPrio(t.priority||t.urgency),project:t.project||"",scheduledFor:t.scheduledFor||"",due:t.due||"",notes:t.notes||"",repete:t.repete||null,rappel:t.rappel||null});setEditTask(t);setForm("edit");}}
               triable={sortBy==="manuel"} glisse={glisse===t.id}
-              onPoignee={e=>debutGlisse(e, t.id)} onFaite={x=>setRepris({id:x.id,titre:x.title})}
+              onPoignee={e=>debutGlisse(e, t.id)} onFaite={(x,avant)=>setRepris({id:x.id,titre:x.title,avant})}
               onBouge={e=>pendantGlisse(e, ids)} onLache={finGlisse}/>)}
           </div>
         </div>
       );}) : (() => { const ids = displayed.map(x=>x.id); return (
         <div style={{display:"flex",flexDirection:"column",gap:8}}>
           {displayed.map(t => <TaskCard key={t.id} task={t} setTasks={setTasks} onAssignToday={()=>assignToToday(t.id)}
-              onEdit={()=>{setD({title:t.title,priority:normPrio(t.priority||t.urgency),project:t.project||"",scheduledFor:t.scheduledFor||"",due:t.due||"",notes:t.notes||""});setEditTask(t);setForm("edit");}}
+              onEdit={()=>{setD({title:t.title,priority:normPrio(t.priority||t.urgency),project:t.project||"",scheduledFor:t.scheduledFor||"",due:t.due||"",notes:t.notes||"",repete:t.repete||null,rappel:t.rappel||null});setEditTask(t);setForm("edit");}}
               triable={sortBy==="manuel"} glisse={glisse===t.id}
-              onPoignee={e=>debutGlisse(e, t.id)} onFaite={x=>setRepris({id:x.id,titre:x.title})}
+              onPoignee={e=>debutGlisse(e, t.id)} onFaite={(x,avant)=>setRepris({id:x.id,titre:x.title,avant})}
               onBouge={e=>pendantGlisse(e, ids)} onLache={finGlisse}/>)}
         </div>
       ); })()}
@@ -4340,10 +4410,22 @@ function TasksTab({tasks,setTasks,projects,setProjects,notes,setNotes}) {
             <div style={{fontSize:13,fontWeight:600,color:C.text,whiteSpace:"nowrap",overflow:"hidden",textOverflow:"ellipsis"}}>
               {repris.titre || "Tâche"}
             </div>
-            <div style={{fontSize:11,color:C.text4}}>Rangée dans « Terminées »</div>
+            <div style={{fontSize:11,color:C.text4}}>
+              {repris.avant?.repete
+                ? "Comptée — elle revient au prochain jour prévu"
+                : "Rangée dans « Terminées »"}
+            </div>
           </div>
           <button onClick={()=>{
-              setTasks(ts=>(ts||[]).map(t=>t.id===repris.id?{...t,done:false}:t));
+              // Défaire remet TOUT ce que cocher avait changé : la date, la
+              // fois comptée, l'épingle du jour. Un simple `done:false`
+              // laisserait une tâche qui revient avancée d'un jour sans que
+              // rien ne le dise — le contraire de ce qu'« Annuler » promet.
+              const av = repris.avant;
+              setTasks(ts=>(ts||[]).map(t=>t.id!==repris.id ? t : {
+                ...t, done:false, doneAt:"",
+                ...(av ? {scheduledFor: av.scheduledFor, todayFor: av.todayFor, faits: av.faits} : {}),
+              }));
               setRepris(null);
             }}
             style={{
@@ -4379,6 +4461,84 @@ function TasksTab({tasks,setTasks,projects,setProjects,notes,setNotes}) {
                 La limite tombe avant le jour prévu — tu t'y mettrais après qu'il soit trop tard.
               </div>
             )}
+
+            {/* ÇA REVIENT. Une tâche qui dure un mois et revient certains
+                jours : réviser un examen, une rééducation, un traitement.
+                C'est une routine à durée déterminée, et c'est justement
+                pourquoi ce n'est pas une habitude — voir « UNE TÂCHE QUI
+                REVIENT » en haut du fichier. */}
+            <Bascule titre="Ça revient" actif={!!d.repete}
+              onChange={v=>setD(p=>({...p, repete: v
+                ? {jours:[0,1,2,3,4,5,6], fin: p.due || addDays(todayStr(), 30)}
+                : null}))}>
+              <div style={{display:"flex",gap:6,marginBottom:12}}>
+                {JOURS_L.map((lettre, i) => {
+                  const choisi = (d.repete?.jours || []).includes(i);
+                  return (
+                    <button key={i} onClick={()=>setD(p=>{
+                        const j = p.repete?.jours || [];
+                        const suite = choisi ? j.filter(x=>x!==i) : [...j, i].sort((a,b)=>a-b);
+                        return {...p, repete:{...p.repete, jours: suite}};
+                      })}
+                      aria-label={["lundi","mardi","mercredi","jeudi","vendredi","samedi","dimanche"][i]}
+                      style={{
+                        flex:1,height:40,borderRadius:R.sm,cursor:"pointer",fontFamily:FONT,
+                        fontSize:13,fontWeight:700,
+                        background: choisi ? C.gold : C.bg2,
+                        color: choisi ? ON_GOLD : C.text3,
+                        border:`1px solid ${choisi ? C.gold : C.border2}`,
+                        transition:"background .15s, color .15s, border-color .15s",
+                      }}>{lettre}</button>
+                  );
+                })}
+              </div>
+              <ChampDate label="JUSQU'AU" value={d.repete?.fin || ""}
+                onChange={v=>setD(p=>({...p, repete:{...p.repete, fin: v}}))}/>
+              {(() => {
+                const r = d.repete;
+                if (!r?.jours?.length) return (
+                  <div style={{fontSize:12,color:C.orange,marginTop:10,lineHeight:1.5}}>
+                    Choisis au moins un jour, sinon elle ne reviendra jamais.
+                  </div>
+                );
+                if (!r.fin) return (
+                  <div style={{fontSize:12,color:C.orange,marginTop:10,lineHeight:1.5}}>
+                    Mets une date de fin : une tâche qui revient pour toujours,
+                    c'est une habitude, et sa place est dans tes routines.
+                  </div>
+                );
+                const n = foisRestantes(r, d.scheduledFor || todayStr());
+                return (
+                  <div style={{fontSize:12,color:C.text3,marginTop:10,lineHeight:1.55}}>
+                    Elle revient <strong style={{color:C.text2}}>{resumeRepete(r)}</strong> jusqu'au{" "}
+                    {fmtShort(r.fin)} — <strong style={{color:C.gold}}>{n} fois</strong>.
+                    Quand tu la coches, elle ne part pas dans « Terminées » : elle
+                    se replace au prochain jour prévu.
+                  </div>
+                );
+              })()}
+            </Bascule>
+
+            {/* ME PRÉVENIR. Le rappel part de l'application, pas de Raccourcis. */}
+            <Bascule titre="Me prévenir" actif={!!d.rappel}
+              onChange={v=>setD(p=>({...p, rappel: v ? {heure:"09:00", date: p.scheduledFor || ""} : null}))}>
+              <div style={{display:"grid",gridTemplateColumns: d.repete ? "1fr" : "1fr 1fr",gap:10}}>
+                <ChampHeure label="À" value={d.rappel?.heure || ""}
+                  onChange={v=>setD(p=>({...p, rappel:{...p.rappel, heure: v}}))}/>
+                {!d.repete && (
+                  <ChampDate label="LE" value={d.rappel?.date || ""}
+                    onChange={v=>setD(p=>({...p, rappel:{...p.rappel, date: v}}))}/>
+                )}
+              </div>
+              <div style={{fontSize:12,color:C.text3,marginTop:10,lineHeight:1.55}}>
+                {d.repete
+                  ? "Chaque jour où elle revient, à cette heure-là."
+                  : (d.rappel?.date
+                      ? "Une notification ce jour-là, à cette heure-là."
+                      : "Choisis le jour, sinon aucune notification ne partira.")}
+                {" "}Elle arrive dans le quart d'heure qui suit.
+              </div>
+            </Bascule>
 
             <div>
               <div style={{fontSize:11,color:C.text3,fontWeight:600,letterSpacing:0.4,marginBottom:7}}>NOTES</div>
@@ -4515,6 +4675,46 @@ const ChampDate = ({label, aide, value, onChange}) => (
   </div>
 );
 
+// Un interrupteur avec son titre : la même pièce pour « ça revient » et pour
+// « me prévenir ». Toute la ligne est le bouton — viser une pastille de
+// quarante pixels avec le pouce, sur un formulaire, ne marche pas.
+const Bascule = ({titre, actif, onChange, children}) => (
+  <div className="surface" style={{borderRadius:R.md, padding:12}}>
+    <button onClick={()=>onChange(!actif)} style={{
+        width:"100%",display:"flex",alignItems:"center",gap:10,
+        background:"none",border:"none",padding:0,cursor:"pointer",fontFamily:FONT,textAlign:"left",
+      }}>
+      <span style={{
+        flex:1,fontSize:11,fontWeight:700,letterSpacing:0.5,
+        color: actif ? C.gold : C.text3, textTransform:"uppercase",
+      }}>{titre}</span>
+      <span style={{
+        width:42,height:25,borderRadius:999,flexShrink:0,position:"relative",
+        background: actif ? C.gold : C.bg2,
+        border:`1px solid ${actif ? C.gold : C.border2}`,
+        transition:"background .18s, border-color .18s",
+      }}>
+        <span style={{
+          position:"absolute",top:2.5,left: actif ? 20 : 2.5,
+          width:18,height:18,borderRadius:"50%",
+          background: actif ? ON_GOLD : C.text3, transition:"left .18s",
+        }}/>
+      </span>
+    </button>
+    {actif && <div style={{marginTop:12}}>{children}</div>}
+  </div>
+);
+
+const ChampHeure = ({label, value, onChange}) => (
+  <div>
+    <div style={{fontSize:11,color:C.text3,fontWeight:600,letterSpacing:0.4,marginBottom:7}}>{label}</div>
+    <input type="time" step={900} value={value||""} onChange={e=>onChange(e.target.value)}
+      style={{background:C.bg2,border:`1px solid ${C.border2}`,borderRadius:10,color:C.text,
+              padding:"11px 12px",fontSize:15,outline:"none",fontFamily:FONT,width:"100%",
+              colorScheme:"dark",boxSizing:"border-box"}}/>
+  </div>
+);
+
 const TaskCard = ({task,setTasks,onEdit,onAssignToday,triable=false,glisse=false,onPoignee,onBouge,onLache,onFaite}) => {
   const prio = normPrio(task.priority||task.urgency);
   const p = PRIORITY[prio];
@@ -4578,12 +4778,22 @@ const TaskCard = ({task,setTasks,onEdit,onAssignToday,triable=false,glisse=false
           </button>
         )}
         <button onClick={()=>{
-            if (!task.done && onFaite) onFaite(task);
+            const jour = todayStr();
+            // Une tâche qui revient ne part pas dans « Terminées » : elle se
+            // replace au prochain jour prévu. Elle ne finit qu'à la dernière
+            // fois. Le bandeau « Annuler » garde l'état d'avant au complet,
+            // parce que défaire ici veut dire remettre la date ET retirer la
+            // fois comptée : un simple `done:false` laisserait la tâche
+            // avancée d'un jour, sans rien dire.
+            if (!task.done && onFaite) onFaite(task, {
+              scheduledFor: task.scheduledFor || "",
+              todayFor: task.todayFor || "",
+              faits: task.faits || [],
+              repete: !!task.repete,
+            });
             // On note QUAND : sans ça, « terminées cette semaine » n'est pas
             // calculable, et la revue ne peut rien dire des tâches.
-            setTasks(ts=>ts.map(t=>t.id===task.id
-              ? {...t, done:!t.done, doneAt: t.done ? undefined : todayStr()}
-              : t));
+            setTasks(ts=>ts.map(t=>t.id===task.id ? cocher(t, jour) : t));
           }}
           aria-label={task.done?"Marquer comme à faire":"Marquer comme faite"} style={{
           width:24,height:24,borderRadius:"50%",
@@ -4648,6 +4858,17 @@ const TaskCard = ({task,setTasks,onEdit,onAssignToday,triable=false,glisse=false
             {!limite && enRetard && (
               <span style={{color:C.red,fontWeight:600,display:"inline-flex",alignItems:"center",gap:4}}>
                 <Icon name="clock" size={10}/> en retard
+              </span>
+            )}
+            {task.repete && !task.done && (
+              <span style={{color:C.text3,fontWeight:600,display:"inline-flex",alignItems:"center",gap:4}}>
+                <Icon name="rotate" size={10}/> {resumeRepete(task.repete)}
+                {task.repete.fin && ` · reste ${foisRestantes(task.repete, faire || today)}`}
+              </span>
+            )}
+            {task.rappel?.heure && !task.done && (
+              <span style={{color:C.text3,fontWeight:600,display:"inline-flex",alignItems:"center",gap:4}}>
+                <Icon name="bell" size={10}/> {task.rappel.heure}
               </span>
             )}
             {task.todayFor === today && faire !== today && (

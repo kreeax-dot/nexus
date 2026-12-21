@@ -29,7 +29,7 @@
 // donnait « Cannot find module 'web-push' » une fois déployé, parce que
 // l'analyseur ne voyait pas la dépendance.
 import * as webpush from "web-push";
-import { docUrl, fromFs, toFs, jourParis, minutesParis, texteRappel } from "./_rappel-texte.js";
+import { docUrl, fromFs, toFs, jourParis, minutesParis, texteRappel, rappelsTaches, lire } from "./_rappel-texte.js";
 
 // Publique par conception : elle part dans le navigateur de toute façon.
 const VAPID_PUBLIC = "BK_F-5ggRcSXatpsMNKTrQzIxX-i3caBf4QhEb9YvllG5OrcXezvd19l4W_Pz_VMjzRQzJ1Oq3oCAtDLhCJWSEo";
@@ -64,10 +64,12 @@ export default async function handler(req, res) {
       return dire(401, { ok: false, message: "Jeton refusé." });
     if (slot !== "soir") slot = "matin";
   } else if (auto) {
+    // Hors créneau on ne s'arrête PLUS : les rappels posés sur une tâche
+    // peuvent tomber à n'importe quelle heure, et c'est le même passage du
+    // planificateur qui les porte.
     const m = minutesParis();
     const c = CRENEAUX.find(c => m >= c.debut && m < c.fin);
-    if (!c) return dire(200, { ok: true, envoye: 0, message: "Hors créneau." });
-    slot = c.slot;
+    slot = c ? c.slot : "";
   } else if (slot !== "matin" && slot !== "soir") {
     return dire(400, { ok: false, message: "Préciser slot=matin|soir, auto=1 ou test=1." });
   }
@@ -84,55 +86,73 @@ export default async function handler(req, res) {
     if (!subs.length) return dire(200, { ok: true, envoye: 0, message: "Aucun appareil inscrit." });
 
     const envoyes = doc.envoyes && typeof doc.envoyes === "object" ? doc.envoyes : {};
-    const dejaFait = !!(envoyes[jour] || {})[slot];
-    if (dejaFait && !test)
-      return dire(200, { ok: true, envoye: 0, message: `Déjà envoyé ce ${jour} pour « ${slot} ».` });
 
-    const { titre, corps } = await texteRappel(slot);
+    // Ce qui part pendant ce passage. Chaque envoi porte une clé : le créneau
+    // (« matin », « soir ») ou la tâche (« t:<id> »). C'est elle qui sert au
+    // dédoublonnage, donc deux planificateurs peuvent tirer sur cette adresse
+    // sans jamais envoyer deux fois la même chose.
+    const envois = [];
+    if (slot) envois.push({ cle: slot, ...(await texteRappel(slot)), tag: `growth-${slot}` });
+    if (auto) {
+      const taches = await lire("tasks");
+      for (const r of rappelsTaches(taches, minutesParis(), jour))
+        envois.push({ ...r, tag: `growth-${r.cle}` });
+    }
+
+    const aEnvoyer = envois.filter(e => test || !(envoyes[jour] || {})[e.cle]);
+    if (!aEnvoyer.length)
+      return dire(200, { ok: true, envoye: 0, message: envois.length ? "Déjà envoyé." : "Rien à envoyer." });
+
     webpush.setVapidDetails("https://nexus-sigma-ochre.vercel.app", VAPID_PUBLIC, prive);
 
     // Une notification a un corps court : ce qui dépasse est coupé par iOS de
     // toute façon, et une notification qu'on ne peut pas lire d'un coup d'œil
     // est une notification qu'on balaie sans la lire.
-    const charge = JSON.stringify({
-      titre,
-      corps: corps.length > 400 ? corps.slice(0, 397) + "…" : corps,
-      tag: `growth-${slot}`,
-      url: "/",
-    });
-
     let ok = 0;
     const morts = [];
-    for (const s of subs) {
-      try {
-        await webpush.sendNotification(
-          { endpoint: s.endpoint, keys: s.keys },
-          charge,
-          { TTL: 3 * 3600 },   // périmé après trois heures : un rappel du matin
-        );                     // reçu le soir ne rappelle plus rien.
-        ok++;
-      } catch (e) {
-        // 404 / 410 : l'appareil a désinstallé l'application ou le navigateur
-        // a renouvelé son abonnement. On le retire plutôt que de retenter tous
-        // les jours jusqu'à la fin des temps.
-        if (e?.statusCode === 404 || e?.statusCode === 410) morts.push(s.endpoint);
+    const partis = [];
+    for (const e of aEnvoyer) {
+      const charge = JSON.stringify({
+        titre: e.titre,
+        corps: e.corps.length > 400 ? e.corps.slice(0, 397) + "…" : e.corps,
+        tag: e.tag,
+        url: "/",
+      });
+      let unOk = false;
+      for (const s of subs) {
+        if (morts.includes(s.endpoint)) continue;
+        try {
+          await webpush.sendNotification(
+            { endpoint: s.endpoint, keys: s.keys },
+            charge,
+            { TTL: 3 * 3600 },   // périmé après trois heures : un rappel du matin
+          );                     // reçu le soir ne rappelle plus rien.
+          ok++; unOk = true;
+        } catch (err) {
+          // 404 / 410 : l'appareil a désinstallé l'application ou le navigateur
+          // a renouvelé son abonnement. On le retire plutôt que de retenter tous
+          // les jours jusqu'à la fin des temps.
+          if (err?.statusCode === 404 || err?.statusCode === 410) morts.push(s.endpoint);
+        }
       }
+      if (unOk) partis.push(e.cle);
     }
 
     // On n'écrit qu'une fois, à la fin : une écriture par appareil
     // multiplierait les occasions d'écraser le document.
     const nouveau = { ...doc };
     if (morts.length) nouveau.subs = subs.filter(s => !morts.includes(s.endpoint));
-    if (ok && !test) {
+    if (partis.length && !test) {
       // On ne garde que les sept derniers jours : ce document sert à ne pas
       // envoyer deux fois, pas à tenir un journal.
       const recents = Object.keys(envoyes).sort().slice(-7);
       const taille = {};
       for (const j of recents) taille[j] = envoyes[j];
-      taille[jour] = { ...(taille[jour] || {}), [slot]: true };
+      taille[jour] = { ...(taille[jour] || {}) };
+      for (const cle of partis) taille[jour][cle] = true;
       nouveau.envoyes = taille;
     }
-    if (morts.length || (ok && !test)) {
+    if (morts.length || (partis.length && !test)) {
       await fetch(docUrl("push"), {
         method: "PATCH",
         headers: { "Content-Type": "application/json" },
@@ -140,7 +160,7 @@ export default async function handler(req, res) {
       });
     }
 
-    return dire(200, { ok: true, slot, jour, envoye: ok, retires: morts.length });
+    return dire(200, { ok: true, slot: slot || null, jour, envoye: ok, cles: partis, retires: morts.length });
   } catch (e) {
     return dire(502, { ok: false, message: String(e?.message || e) });
   }

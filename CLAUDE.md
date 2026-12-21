@@ -54,9 +54,11 @@ npm run preview                  # servir le build
 node scripts/check-firestore.mjs # contrôle de la connexion à la base
 ```
 
-`npm test` lance `scripts/test-stats.mjs` : les tests du moteur
-d'associations (`src/stats.js`). C'est la **seule** partie de l'application
-qui ne se vérifie pas en regardant l'écran — un filtre statistique mal posé
+`npm test` lance `scripts/test-stats.mjs`, `test-health.mjs` et
+`test-rappels.mjs`. Le premier couvre les tests du moteur
+d'associations (`src/stats.js`), le deuxième la lecture des exports de
+santé, le troisième les rappels posés sur une tâche. **Ce sont les parties
+qui ne se vérifient pas en regardant l'écran** — un filtre statistique mal posé
 affiche des liens inventés avec le même aplomb que les vrais. Les tests
 vérifient les deux sens : qu'un vrai lien planté est trouvé, et qu'un faux
 (bruit pur, tendance commune, un seul jour extrême) est rejeté. Ils ont déjà
@@ -433,6 +435,74 @@ C'est ce qui permet qu'elle bouge sous le doigt sans se désynchroniser.
 `Card` accepte `...reste` pour que `data-tache` arrive dans le DOM — sans ça
 il disparaissait en silence et le glisser ne trouvait jamais la ligne
 survolée.
+
+## Une tâche qui revient, et un rappel posé dessus (21 décembre 2026)
+
+Nour : « je dois réviser mon examen VTC pendant 1 mois, que ça revienne tous
+les jours, je peux choisir le nombre de jours par semaine, et je mets la date
+limite. » Et : « je choisis quand je suis sur une tâche si je fais envoyer une
+notification, et je peux set up la date et l'heure. »
+
+### Ça revient (`repete`, `faits`)
+
+`repete: {jours:[0..6, lundi = 0], fin:"YYYY-MM-DD"}` dans la fiche de la
+tâche, avec sept pastilles et une date de fin.
+
+- **Ce n'est PAS une habitude, et c'est lui qui l'a dit.** Une habitude est ce
+  qu'on tient pour toujours : elle entre dans le score, dans le jardin, dans
+  les médailles, et elle n'a pas de fin. Réviser un examen pendant un mois
+  gonflerait son score quatre semaines puis laisserait un trou le jour de
+  l'examen. Une tâche qui revient n'entre dans aucun compte.
+- **UNE SEULE tâche, qui se déplace.** Cocher ne la range pas dans
+  « Terminées » : la date est notée dans `faits` et « À faire le » avance au
+  prochain jour prévu (`prochaineFois`). Elle ne finit qu'à la dernière fois.
+  Trente lignes dans la liste, personne ne les relit.
+- **Une date de fin est obligatoire** : l'écran le dit, et dit pourquoi — sans
+  fin, c'est une habitude, et sa place est dans les routines.
+- **La carte annonce ce qui reste** (« en semaine · reste 23 »), pas la date
+  de fin seule : un compte à rebours dit si l'on est au début ou à la fin.
+- **Rattraper ne remet pas dans le passé.** Si le jour prévu est déjà passé,
+  la prochaine fois se cherche à partir d'aujourd'hui.
+
+`cocher(t, jour)` porte cette règle **à un seul endroit**. L'accueil et
+l'onglet Tâches la cochaient chacun à leur façon, et celui de l'accueil
+oubliait `doneAt` — une tâche finie depuis l'accueil ne comptait pas dans la
+revue. Ne pas réécrire la règle ailleurs.
+
+**Le bandeau « Annuler » défait TOUT** : la date, la fois comptée, l'épingle
+du jour. Un simple `done:false` laisserait la tâche avancée d'un jour sans
+que rien ne le dise — le contraire de ce que le bandeau promet. L'état
+d'avant voyage dans `onFaite(tache, avant)`.
+
+### Me prévenir (`rappel`)
+
+`rappel: {heure:"HH:MM", date:"YYYY-MM-DD"}`. Le jour est `rappel.date` s'il
+est posé, sinon le jour où la tâche est prévue. **Une tâche qui revient ignore
+`date`** et se rappelle à chaque fois qu'elle revient : poser trente dates à
+la main serait exactement ce qu'on cherche à éviter.
+
+- **L'heure se choisit par quarts d'heure** (`step={900}`). Le planificateur
+  passe tous les quarts d'heure : un rappel posé à 9 h 07 ne partirait pas à
+  9 h 07. On ne promet pas une précision qui n'existe pas, et l'écran dit
+  « elle arrive dans le quart d'heure qui suit ».
+- **La fenêtre est d'une heure** (`FENETRE_RAPPEL`, dans `_rappel-texte.js`).
+  GitHub Actions peut sauter un passage ; un rappel en retard vaut mieux qu'un
+  rappel perdu, et le dédoublonnage interdit le doublon.
+- **Le dédoublonnage s'est élargi.** `push.envoyes[jour]` portait
+  `{matin, soir}` ; il porte maintenant une clé par envoi, `t:<id>` pour une
+  tâche. C'est ce qui permet toujours aux deux planificateurs de tirer sur la
+  même adresse.
+- **`/api/push?auto=1` ne sort plus tôt hors créneau** : les rappels de tâches
+  tombent à n'importe quelle heure, et c'est le même passage qui les porte.
+  Donc l'adresse fait désormais quelque chose aux 96 passages de la journée,
+  pas seulement aux deux créneaux.
+
+`scripts/test-rappels.mjs` (lancé par `npm test`) éprouve la sélection : avant
+l'heure, une heure après, un autre jour, une tâche faite, une tâche qui
+revient. **C'est la troisième partie de l'application qu'on ne peut pas
+vérifier en regardant l'écran** — un rappel qui ne part pas ne laisse aucune
+trace, et on s'en aperçoit le jour où l'on rate la chose qu'il devait
+rappeler.
 
 ## Le carnet : ce qui n'est pas encore une tâche (18 décembre 2026)
 
