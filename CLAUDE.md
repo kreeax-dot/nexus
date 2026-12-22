@@ -504,6 +504,14 @@ vérifier en regardant l'écran** — un rappel qui ne part pas ne laisse aucune
 trace, et on s'en aperçoit le jour où l'on rate la chose qu'il devait
 rappeler.
 
+## La fiche d'une tâche s'ouvre aussi depuis l'accueil (22 décembre 2026)
+
+Sur l'accueil, la case coche et le NOM ouvre la fiche : deux boutons côte à
+côte, plus un seul qui cochait partout. `FicheTache` est la même feuille que
+dans l'onglet Tâches ; ne pas en refaire une seconde. Deux différences :
+`notesDabord` remonte les notes sous le titre (on l'ouvre pour lire), et
+« Mettre dans le carnet » n'y est pas, le carnet n'étant pas sur cette page.
+
 ## Le carnet : ce qui n'est pas encore une tâche (18 décembre 2026)
 
 Nour : « il y a des choses que je mets dans Tâches mais qui n'en sont pas,

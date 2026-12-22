@@ -3180,7 +3180,8 @@ const FeuilleSemaine = ({ semaine, valeur, onPoser, onEffacer, onFermer }) => {
   );
 };
 
-function TodayTab({habits,completions,toggle,activeDayKey,setActiveDayKey,score,body,tasks,setTasks,workSess,persRoutines,setPersRoutines,streaks,setStreaks,setTab}) {
+function TodayTab({habits,completions,toggle,activeDayKey,setActiveDayKey,score,body,tasks,setTasks,workSess,persRoutines,setPersRoutines,streaks,setStreaks,setTab,projects}) {
+  const [fiche, setFiche] = useState(null);   // la tâche ouverte depuis l'accueil
   const [viewDay, setViewDay] = useState(activeDayKey);
   const today = todayStr();
   // Le rideau de Moi > Sécurité. Il ne cache que l'affichage : tout ce qui
@@ -3579,15 +3580,20 @@ function TodayTab({habits,completions,toggle,activeDayKey,setActiveDayKey,score,
               // Consistent with TasksTab: red/orange/grey left accent for all 3 levels.
               const accent = prio === "high" ? C.red : prio === "medium" ? C.orange : C.grey + "66";
               return (
-                <button key={t.id} onClick={()=>toggleTask(t.id)} style={{
-                  display:"flex",alignItems:"center",gap:11,padding:"11px 13px",
+                <div key={t.id} style={{
+                  display:"flex",alignItems:"stretch",
                   background: t.done ? C.bg2 : C.card2,
                   border:`1px solid ${t.done ? C.border : C.border2}`,
                   borderLeft: t.done ? `1px solid ${C.border}` : `3px solid ${accent}`,
-                  paddingLeft: t.done ? 13 : 11,
-                  borderRadius:12,cursor:"pointer",color:C.text,fontFamily:FONT,textAlign:"left",
-                  transition:"border-color .2s, background .2s, transform .12s",
+                  borderRadius:12,color:C.text,
+                  transition:"border-color .2s, background .2s",
                 }}>
+                  {/* Deux zones : la case coche, le nom ouvre la fiche. La
+                      case garde 44 px de large pour le pouce. */}
+                  <button onClick={()=>toggleTask(t.id)}
+                    aria-label={`${t.done?"Marquer comme à faire":"Marquer comme faite"} : ${t.title}`}
+                    style={{background:"none",border:"none",padding:0,width:44,minHeight:44,flexShrink:0,
+                            cursor:"pointer",display:"flex",alignItems:"center",justifyContent:"center"}}>
                   <div style={{
                     width:19,height:19,borderRadius:6,
                     border:`1.5px solid ${t.done?C.green:C.border2}`,
@@ -3597,6 +3603,11 @@ function TodayTab({habits,completions,toggle,activeDayKey,setActiveDayKey,score,
                   }}>
                     {t.done && <Icon name="check" size={11} color={ON_GOLD} stroke={3}/>}
                   </div>
+                  </button>
+                  <button onClick={()=>setFiche(t)} aria-label={`Ouvrir : ${t.title}`}
+                    style={{background:"none",border:"none",padding:"11px 13px 11px 0",flex:1,minWidth:0,
+                            display:"flex",alignItems:"center",gap:11,cursor:"pointer",
+                            color:C.text,fontFamily:FONT,textAlign:"left"}}>
                   <span style={{flex:1,fontSize:13,fontWeight:500,textDecoration:t.done?"line-through":"none",color:t.done?C.text3:C.text,minWidth:0,overflow:"hidden",textOverflow:"ellipsis"}}>{t.title}</span>
                   {/* Importance dot + tiny label — same visual language as the Tasks page */}
                   {!t.done && prio !== "low" && (
@@ -3606,11 +3617,18 @@ function TodayTab({habits,completions,toggle,activeDayKey,setActiveDayKey,score,
                     }}/>
                   )}
                   {t.project && <span style={{fontSize:11,color:C.text3,fontWeight:600,display:"inline-flex",alignItems:"center",gap:4,flexShrink:0}}><span style={{width:4,height:4,borderRadius:"50%",background:C.gold}}/>{t.project}</span>}
-                </button>
+                  </button>
+                </div>
               );
             })}
           </div>
         </Card>
+      )}
+
+      {fiche && (
+        <FicheTache key={fiche.id} tache={fiche} notesDabord setTasks={setTasks}
+          projets={[...new Set([...(projects||[]), ...tasks.map(t => t.project).filter(Boolean)])]}
+          onClose={()=>setFiche(null)}/>
       )}
 
       {/* Habit categories — premium collapsible sections. In preview mode the
@@ -3960,6 +3978,182 @@ const Carnet = ({ notes, setNotes, projets, onEnTache }) => {
   );
 };
 
+// ─── LA FICHE D'UNE TÂCHE ─────────────────────────────────────────────────────
+// La même feuille depuis l'onglet Tâches et depuis l'accueil : deux fiches
+// finiraient par ne plus proposer les mêmes champs.
+//   notesDabord — l'accueil l'ouvre pour LIRE la description, donc elle passe
+//     juste sous le titre au lieu d'attendre en bas de la feuille.
+//   onCarnet    — absent sur l'accueil : le carnet n'y est pas, la tâche
+//     disparaîtrait sans qu'on voie où elle va.
+const TACHE_VIDE = {title:"",priority:"medium",project:"",scheduledFor:"",due:"",notes:"",repete:null,rappel:null};
+
+function FicheTache({tache, projets, setTasks, onClose, onCarnet, notesDabord=false}) {
+  const [d, setD] = useState(() => !tache ? TACHE_VIDE : {
+    title:tache.title||"", priority:normPrio(tache.priority||tache.urgency), project:tache.project||"",
+    scheduledFor:tache.scheduledFor||"", due:tache.due||"", notes:tache.notes||"",
+    repete:tache.repete||null, rappel:tache.rappel||null,
+  });
+
+  const save = () => {
+    if (!d.title.trim()) return;
+    if (tache) {
+      setTasks(p => p.map(t => t.id === tache.id ? {...t, ...d, priority:normPrio(d.priority), draft:false} : t));
+    } else {
+      setTasks(p => [...(p||[]), {...d, id:Date.now().toString(), done:false, createdAt:todayStr(), priority:normPrio(d.priority)}]);
+    }
+    onClose();
+  };
+
+  const champNotes = (
+    <div>
+              <div style={{fontSize:11,color:C.text3,fontWeight:600,letterSpacing:0.4,marginBottom:7}}>NOTES</div>
+              <textarea
+                value={d.notes}
+                onChange={e=>setD(p=>({...p,notes:e.target.value}))}
+                rows={notesDabord ? 6 : 12}
+                placeholder="Tout ce qu'il faut savoir pour la faire : liens, numéros, étapes, ce que tu as déjà tenté…"
+                style={{
+                  background:C.bg2,border:`1px solid ${C.border2}`,borderRadius:R.sm,color:C.text,
+                  padding:"13px 14px",fontSize:16,outline:"none",fontFamily:FONT,width:"100%",
+                  lineHeight:1.65,resize:"vertical",minHeight: notesDabord ? 130 : 200,boxSizing:"border-box",
+                }}/>
+            </div>
+  );
+
+  return (
+    <Modal wide title={tache?"La tâche":"Nouvelle tâche"} onClose={onClose}>
+      <div style={{display:"flex",flexDirection:"column",gap:12}}>
+        <FInput label="TITRE *" value={d.title} onChange={e=>setD(p=>({...p,title:e.target.value}))} placeholder="Que faut-il faire ?"/>
+        {notesDabord && champNotes}
+        <div style={{display:"grid",gridTemplateColumns:"1fr 1fr",gap:10}}>
+          <FSelect label="IMPORTANCE" value={d.priority} onChange={e=>setD(p=>({...p,priority:e.target.value}))} options={Object.entries(PRIORITY).map(([k,v])=>({value:k,label:v.label}))}/>
+          <FSelect label="PROJET" value={d.project} onChange={e=>setD(p=>({...p,project:e.target.value}))} options={[{value:"",label:"— Aucun —"},...projets.map(p=>({value:p,label:p}))]}/>
+        </div>
+
+        {/* Les deux dates côte à côte, avec ce qu'elles veulent dire écrit
+            dessous. Séparées, elles n'ont plus besoin d'être expliquées à
+            chaque fois — mais la première fois, si. */}
+        <div style={{display:"grid",gridTemplateColumns:"1fr 1fr",gap:10}}>
+          <ChampDate
+            label="À FAIRE LE" aide="Le jour où tu t'y mets. C'est lui qui met la tâche sur ton accueil et déclenche le rappel."
+            value={d.scheduledFor} onChange={v=>setD(p=>({...p,scheduledFor:v}))}/>
+          <ChampDate
+            label="ÉCHÉANCE" aide="La limite. Après, c'est trop tard."
+            value={d.due} onChange={v=>setD(p=>({...p,due:v}))}/>
+        </div>
+        {d.scheduledFor && d.due && d.due < d.scheduledFor && (
+          <div style={{fontSize:12,color:C.orange,lineHeight:1.5}}>
+            La limite tombe avant le jour prévu — tu t'y mettrais après qu'il soit trop tard.
+          </div>
+        )}
+
+        {/* ÇA REVIENT. Une tâche qui dure un mois et revient certains
+            jours : réviser un examen, une rééducation, un traitement.
+            C'est une routine à durée déterminée, et c'est justement
+            pourquoi ce n'est pas une habitude — voir « UNE TÂCHE QUI
+            REVIENT » en haut du fichier. */}
+        <Bascule titre="Ça revient" actif={!!d.repete}
+          onChange={v=>setD(p=>({...p, repete: v
+            ? {jours:[0,1,2,3,4,5,6], fin: p.due || addDays(todayStr(), 30)}
+            : null}))}>
+          <div style={{display:"flex",gap:6,marginBottom:12}}>
+            {JOURS_L.map((lettre, i) => {
+              const choisi = (d.repete?.jours || []).includes(i);
+              return (
+                <button key={i} onClick={()=>setD(p=>{
+                    const j = p.repete?.jours || [];
+                    const suite = choisi ? j.filter(x=>x!==i) : [...j, i].sort((a,b)=>a-b);
+                    return {...p, repete:{...p.repete, jours: suite}};
+                  })}
+                  aria-label={["lundi","mardi","mercredi","jeudi","vendredi","samedi","dimanche"][i]}
+                  style={{
+                    flex:1,height:40,borderRadius:R.sm,cursor:"pointer",fontFamily:FONT,
+                    fontSize:13,fontWeight:700,
+                    background: choisi ? C.gold : C.bg2,
+                    color: choisi ? ON_GOLD : C.text3,
+                    border:`1px solid ${choisi ? C.gold : C.border2}`,
+                    transition:"background .15s, color .15s, border-color .15s",
+                  }}>{lettre}</button>
+              );
+            })}
+          </div>
+          <ChampDate label="JUSQU'AU" value={d.repete?.fin || ""}
+            onChange={v=>setD(p=>({...p, repete:{...p.repete, fin: v}}))}/>
+          {(() => {
+            const r = d.repete;
+            if (!r?.jours?.length) return (
+              <div style={{fontSize:12,color:C.orange,marginTop:10,lineHeight:1.5}}>
+                Choisis au moins un jour, sinon elle ne reviendra jamais.
+              </div>
+            );
+            if (!r.fin) return (
+              <div style={{fontSize:12,color:C.orange,marginTop:10,lineHeight:1.5}}>
+                Mets une date de fin : une tâche qui revient pour toujours,
+                c'est une habitude, et sa place est dans tes routines.
+              </div>
+            );
+            const n = foisRestantes(r, d.scheduledFor || todayStr());
+            return (
+              <div style={{fontSize:12,color:C.text3,marginTop:10,lineHeight:1.55}}>
+                Elle revient <strong style={{color:C.text2}}>{resumeRepete(r)}</strong> jusqu'au{" "}
+                {fmtShort(r.fin)} — <strong style={{color:C.gold}}>{n} fois</strong>.
+                Quand tu la coches, elle ne part pas dans « Terminées » : elle
+                se replace au prochain jour prévu.
+              </div>
+            );
+          })()}
+        </Bascule>
+
+        {/* ME PRÉVENIR. Le rappel part de l'application, pas de Raccourcis. */}
+        <Bascule titre="Me prévenir" actif={!!d.rappel}
+          onChange={v=>setD(p=>({...p, rappel: v ? {heure:"09:00", date: p.scheduledFor || ""} : null}))}>
+          <div style={{display:"grid",gridTemplateColumns: d.repete ? "1fr" : "1fr 1fr",gap:10}}>
+            <ChampHeure label="À" value={d.rappel?.heure || ""}
+              onChange={v=>setD(p=>({...p, rappel:{...p.rappel, heure: v}}))}/>
+            {!d.repete && (
+              <ChampDate label="LE" value={d.rappel?.date || ""}
+                onChange={v=>setD(p=>({...p, rappel:{...p.rappel, date: v}}))}/>
+            )}
+          </div>
+          <div style={{fontSize:12,color:C.text3,marginTop:10,lineHeight:1.55}}>
+            {d.repete
+              ? "Chaque jour où elle revient, à cette heure-là."
+              : (d.rappel?.date
+                  ? "Une notification ce jour-là, à cette heure-là."
+                  : "Choisis le jour, sinon aucune notification ne partira.")}
+            {" "}Elle arrive dans le quart d'heure qui suit.
+          </div>
+        </Bascule>
+
+        {!notesDabord && champNotes}
+
+        <div style={{display:"flex",gap:10}}>
+          <Btn onClick={onClose} variant="ghost" style={{flex:1}}>Annuler</Btn>
+          <Btn onClick={save} style={{flex:2}}>Enregistrer</Btn>
+        </div>
+        {tache && (
+          <>
+            {onCarnet && <>
+            {/* La sortie de secours pour une fausse tâche : elle repart
+                dans le carnet avec son titre et ses notes, et cesse de
+                réclamer une date qu'elle n'a pas. */}
+            <Btn variant="ghost" style={{width:"100%"}}
+              onClick={()=>onCarnet({...tache, title:d.title, notes:d.notes, project:d.project})}>
+              <Icon name="book" size={14}/> Mettre dans le carnet
+            </Btn>
+            <div style={{fontSize:11.5,color:C.text4,lineHeight:1.5,marginTop:-4}}>
+              Pour ce qui n'est pas vraiment une tâche. Elle quitte la
+              liste, garde ses notes, et n'ira plus sur ton accueil.
+            </div>
+            </>}
+            <Btn onClick={()=>{setTasks(p=>p.filter(x=>x.id!==tache.id));onClose();}} variant="danger" style={{width:"100%"}}><Icon name="trash" size={14}/> Supprimer la tâche</Btn>
+          </>
+        )}
+      </div>
+    </Modal>
+  );
+}
+
 function TasksTab({tasks,setTasks,projects,setProjects,notes,setNotes}) {
   const [form, setForm] = useState(null);
   const [editTask, setEditTask] = useState(null);
@@ -3984,8 +4178,6 @@ function TasksTab({tasks,setTasks,projects,setProjects,notes,setNotes}) {
   // le 9, échéance le 10. Une seule date ne pouvait pas dire ça — et comme
   // c'est `scheduledFor` qui portait l'étiquette « Échéance », une tâche
   // planifiée tôt avait l'air en retard dès le lendemain.
-  const empty = {title:"",priority:"medium",project:"",scheduledFor:"",due:"",notes:"",repete:null,rappel:null};
-  const [d, setD] = useState(empty);
 
   // Deux vues pour un même endroit : ce qui a une date, et ce qui n'en a pas
   // encore. Voir « LE CARNET » juste au-dessus pour le pourquoi.
@@ -3996,7 +4188,7 @@ function TasksTab({tasks,setTasks,projects,setProjects,notes,setNotes}) {
   // son projet, et c'est seulement ici qu'on lui donnera une date.
   const depuisCarnet = (n) => {
     setTasks(p => [...(p||[]), {
-      ...empty, title: n.title || "Sans titre", notes: n.notes || "",
+      ...TACHE_VIDE, title: n.title || "Sans titre", notes: n.notes || "",
       project: n.project || "", id: Date.now().toString(), done: false,
       createdAt: todayStr(), priority: "medium",
     }]);
@@ -4013,7 +4205,7 @@ function TasksTab({tasks,setTasks,projects,setProjects,notes,setNotes}) {
       createdAt: stamp, updatedAt: stamp,
     }]);
     setTasks(p => (p||[]).filter(x => x.id !== t.id));
-    setForm(null); setEditTask(null); setD(empty);
+    setForm(null); setEditTask(null);
     setVue("carnet");
   };
 
@@ -4052,16 +4244,6 @@ function TasksTab({tasks,setTasks,projects,setProjects,notes,setNotes}) {
       draft: true,
       createdAt: todayStr(),
     }]);
-  };
-
-  const save = () => {
-    if (!d.title.trim()) return;
-    if (editTask) {
-      setTasks(p => p.map(t => t.id === editTask.id ? {...t, ...d, priority:normPrio(d.priority), draft:false} : t));
-    } else {
-      setTasks(p => [...(p||[]), {...d, id:Date.now().toString(), done:false, createdAt:todayStr(), priority:normPrio(d.priority)}]);
-    }
-    setForm(null); setEditTask(null); setD(empty);
   };
 
   // TOGGLE: clicking always flips whether this task is pinned to today.
@@ -4256,7 +4438,7 @@ function TasksTab({tasks,setTasks,projects,setProjects,notes,setNotes}) {
       <PageHero titre="Tâches"
         sous={`${active.length} active${active.length>1?"s":""} · ${done.length} terminée${done.length>1?"s":""}`}>
         <div className="hero-actions" style={{flexWrap:"wrap"}}>
-          <Btn onClick={()=>{setD(empty);setEditTask(null);setForm("new");}} style={{padding:"8px 14px"}}><Icon name="plus" size={14}/> Tâche</Btn>
+          <Btn onClick={()=>{setEditTask(null);setForm("new");}} style={{padding:"8px 14px"}}><Icon name="plus" size={14}/> Tâche</Btn>
           <Btn onClick={()=>setGestionProjets(true)} variant="ghost" style={{padding:"8px 14px"}}><Icon name="briefcase" size={14}/> Projets</Btn>
           {taskDict.supported && (
             <Btn onClick={taskDict.recording ? stopDictation : startDictation}
@@ -4374,7 +4556,7 @@ function TasksTab({tasks,setTasks,projects,setProjects,notes,setNotes}) {
           </div>
           <div style={{display:"flex",flexDirection:"column",gap:8}}>
             {ts.map(t => <TaskCard key={t.id} task={t} setTasks={setTasks} onAssignToday={()=>assignToToday(t.id)}
-              onEdit={()=>{setD({title:t.title,priority:normPrio(t.priority||t.urgency),project:t.project||"",scheduledFor:t.scheduledFor||"",due:t.due||"",notes:t.notes||"",repete:t.repete||null,rappel:t.rappel||null});setEditTask(t);setForm("edit");}}
+              onEdit={()=>{setEditTask(t);setForm("edit");}}
               triable={sortBy==="manuel"} glisse={glisse===t.id}
               onPoignee={e=>debutGlisse(e, t.id)} onFaite={(x,avant)=>setRepris({id:x.id,titre:x.title,avant})}
               onBouge={e=>pendantGlisse(e, ids)} onLache={finGlisse}/>)}
@@ -4383,7 +4565,7 @@ function TasksTab({tasks,setTasks,projects,setProjects,notes,setNotes}) {
       );}) : (() => { const ids = displayed.map(x=>x.id); return (
         <div style={{display:"flex",flexDirection:"column",gap:8}}>
           {displayed.map(t => <TaskCard key={t.id} task={t} setTasks={setTasks} onAssignToday={()=>assignToToday(t.id)}
-              onEdit={()=>{setD({title:t.title,priority:normPrio(t.priority||t.urgency),project:t.project||"",scheduledFor:t.scheduledFor||"",due:t.due||"",notes:t.notes||"",repete:t.repete||null,rappel:t.rappel||null});setEditTask(t);setForm("edit");}}
+              onEdit={()=>{setEditTask(t);setForm("edit");}}
               triable={sortBy==="manuel"} glisse={glisse===t.id}
               onPoignee={e=>debutGlisse(e, t.id)} onFaite={(x,avant)=>setRepris({id:x.id,titre:x.title,avant})}
               onBouge={e=>pendantGlisse(e, ids)} onLache={finGlisse}/>)}
@@ -4437,145 +4619,9 @@ function TasksTab({tasks,setTasks,projects,setProjects,notes,setNotes}) {
       )}
 
       {form && (
-        <Modal wide title={editTask?"La tâche":"Nouvelle tâche"} onClose={()=>{setForm(null);setEditTask(null);}}>
-          <div style={{display:"flex",flexDirection:"column",gap:12}}>
-            <FInput label="TITRE *" value={d.title} onChange={e=>setD(p=>({...p,title:e.target.value}))} placeholder="Que faut-il faire ?"/>
-            <div style={{display:"grid",gridTemplateColumns:"1fr 1fr",gap:10}}>
-              <FSelect label="IMPORTANCE" value={d.priority} onChange={e=>setD(p=>({...p,priority:e.target.value}))} options={Object.entries(PRIORITY).map(([k,v])=>({value:k,label:v.label}))}/>
-              <FSelect label="PROJET" value={d.project} onChange={e=>setD(p=>({...p,project:e.target.value}))} options={[{value:"",label:"— Aucun —"},...allProjects.map(p=>({value:p,label:p}))]}/>
-            </div>
-
-            {/* Les deux dates côte à côte, avec ce qu'elles veulent dire écrit
-                dessous. Séparées, elles n'ont plus besoin d'être expliquées à
-                chaque fois — mais la première fois, si. */}
-            <div style={{display:"grid",gridTemplateColumns:"1fr 1fr",gap:10}}>
-              <ChampDate
-                label="À FAIRE LE" aide="Le jour où tu t'y mets. C'est lui qui met la tâche sur ton accueil et déclenche le rappel."
-                value={d.scheduledFor} onChange={v=>setD(p=>({...p,scheduledFor:v}))}/>
-              <ChampDate
-                label="ÉCHÉANCE" aide="La limite. Après, c'est trop tard."
-                value={d.due} onChange={v=>setD(p=>({...p,due:v}))}/>
-            </div>
-            {d.scheduledFor && d.due && d.due < d.scheduledFor && (
-              <div style={{fontSize:12,color:C.orange,lineHeight:1.5}}>
-                La limite tombe avant le jour prévu — tu t'y mettrais après qu'il soit trop tard.
-              </div>
-            )}
-
-            {/* ÇA REVIENT. Une tâche qui dure un mois et revient certains
-                jours : réviser un examen, une rééducation, un traitement.
-                C'est une routine à durée déterminée, et c'est justement
-                pourquoi ce n'est pas une habitude — voir « UNE TÂCHE QUI
-                REVIENT » en haut du fichier. */}
-            <Bascule titre="Ça revient" actif={!!d.repete}
-              onChange={v=>setD(p=>({...p, repete: v
-                ? {jours:[0,1,2,3,4,5,6], fin: p.due || addDays(todayStr(), 30)}
-                : null}))}>
-              <div style={{display:"flex",gap:6,marginBottom:12}}>
-                {JOURS_L.map((lettre, i) => {
-                  const choisi = (d.repete?.jours || []).includes(i);
-                  return (
-                    <button key={i} onClick={()=>setD(p=>{
-                        const j = p.repete?.jours || [];
-                        const suite = choisi ? j.filter(x=>x!==i) : [...j, i].sort((a,b)=>a-b);
-                        return {...p, repete:{...p.repete, jours: suite}};
-                      })}
-                      aria-label={["lundi","mardi","mercredi","jeudi","vendredi","samedi","dimanche"][i]}
-                      style={{
-                        flex:1,height:40,borderRadius:R.sm,cursor:"pointer",fontFamily:FONT,
-                        fontSize:13,fontWeight:700,
-                        background: choisi ? C.gold : C.bg2,
-                        color: choisi ? ON_GOLD : C.text3,
-                        border:`1px solid ${choisi ? C.gold : C.border2}`,
-                        transition:"background .15s, color .15s, border-color .15s",
-                      }}>{lettre}</button>
-                  );
-                })}
-              </div>
-              <ChampDate label="JUSQU'AU" value={d.repete?.fin || ""}
-                onChange={v=>setD(p=>({...p, repete:{...p.repete, fin: v}}))}/>
-              {(() => {
-                const r = d.repete;
-                if (!r?.jours?.length) return (
-                  <div style={{fontSize:12,color:C.orange,marginTop:10,lineHeight:1.5}}>
-                    Choisis au moins un jour, sinon elle ne reviendra jamais.
-                  </div>
-                );
-                if (!r.fin) return (
-                  <div style={{fontSize:12,color:C.orange,marginTop:10,lineHeight:1.5}}>
-                    Mets une date de fin : une tâche qui revient pour toujours,
-                    c'est une habitude, et sa place est dans tes routines.
-                  </div>
-                );
-                const n = foisRestantes(r, d.scheduledFor || todayStr());
-                return (
-                  <div style={{fontSize:12,color:C.text3,marginTop:10,lineHeight:1.55}}>
-                    Elle revient <strong style={{color:C.text2}}>{resumeRepete(r)}</strong> jusqu'au{" "}
-                    {fmtShort(r.fin)} — <strong style={{color:C.gold}}>{n} fois</strong>.
-                    Quand tu la coches, elle ne part pas dans « Terminées » : elle
-                    se replace au prochain jour prévu.
-                  </div>
-                );
-              })()}
-            </Bascule>
-
-            {/* ME PRÉVENIR. Le rappel part de l'application, pas de Raccourcis. */}
-            <Bascule titre="Me prévenir" actif={!!d.rappel}
-              onChange={v=>setD(p=>({...p, rappel: v ? {heure:"09:00", date: p.scheduledFor || ""} : null}))}>
-              <div style={{display:"grid",gridTemplateColumns: d.repete ? "1fr" : "1fr 1fr",gap:10}}>
-                <ChampHeure label="À" value={d.rappel?.heure || ""}
-                  onChange={v=>setD(p=>({...p, rappel:{...p.rappel, heure: v}}))}/>
-                {!d.repete && (
-                  <ChampDate label="LE" value={d.rappel?.date || ""}
-                    onChange={v=>setD(p=>({...p, rappel:{...p.rappel, date: v}}))}/>
-                )}
-              </div>
-              <div style={{fontSize:12,color:C.text3,marginTop:10,lineHeight:1.55}}>
-                {d.repete
-                  ? "Chaque jour où elle revient, à cette heure-là."
-                  : (d.rappel?.date
-                      ? "Une notification ce jour-là, à cette heure-là."
-                      : "Choisis le jour, sinon aucune notification ne partira.")}
-                {" "}Elle arrive dans le quart d'heure qui suit.
-              </div>
-            </Bascule>
-
-            <div>
-              <div style={{fontSize:11,color:C.text3,fontWeight:600,letterSpacing:0.4,marginBottom:7}}>NOTES</div>
-              <textarea
-                value={d.notes}
-                onChange={e=>setD(p=>({...p,notes:e.target.value}))}
-                rows={12}
-                placeholder="Tout ce qu'il faut savoir pour la faire : liens, numéros, étapes, ce que tu as déjà tenté…"
-                style={{
-                  background:C.bg2,border:`1px solid ${C.border2}`,borderRadius:R.sm,color:C.text,
-                  padding:"13px 14px",fontSize:16,outline:"none",fontFamily:FONT,width:"100%",
-                  lineHeight:1.65,resize:"vertical",minHeight:200,boxSizing:"border-box",
-                }}/>
-            </div>
-
-            <div style={{display:"flex",gap:10}}>
-              <Btn onClick={()=>{setForm(null);setEditTask(null);}} variant="ghost" style={{flex:1}}>Annuler</Btn>
-              <Btn onClick={save} style={{flex:2}}>Enregistrer</Btn>
-            </div>
-            {editTask && (
-              <>
-                {/* La sortie de secours pour une fausse tâche : elle repart
-                    dans le carnet avec son titre et ses notes, et cesse de
-                    réclamer une date qu'elle n'a pas. */}
-                <Btn variant="ghost" style={{width:"100%"}}
-                  onClick={()=>versCarnet({...editTask, title:d.title, notes:d.notes, project:d.project})}>
-                  <Icon name="book" size={14}/> Mettre dans le carnet
-                </Btn>
-                <div style={{fontSize:11.5,color:C.text4,lineHeight:1.5,marginTop:-4}}>
-                  Pour ce qui n'est pas vraiment une tâche. Elle quitte la
-                  liste, garde ses notes, et n'ira plus sur ton accueil.
-                </div>
-                <Btn onClick={()=>{setTasks(p=>p.filter(x=>x.id!==editTask.id));setForm(null);setEditTask(null);}} variant="danger" style={{width:"100%"}}><Icon name="trash" size={14}/> Supprimer la tâche</Btn>
-              </>
-            )}
-          </div>
-        </Modal>
+        <FicheTache key={editTask?.id || "neuve"} tache={editTask}
+          projets={allProjects} setTasks={setTasks} onCarnet={versCarnet}
+          onClose={()=>{setForm(null);setEditTask(null);}}/>
       )}
 
       {gestionProjets && (
