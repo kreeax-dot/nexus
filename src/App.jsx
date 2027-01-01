@@ -590,6 +590,18 @@ const isoEnH = (iso) => {
 // deux n'est écrasée ni perdue ; elles sortent seulement des calculs.
 // Une nuit HORODATÉE (Health Auto Export) n'est jamais filtrée : on sait
 // quand elle commence et quand elle finit, donc il n'y a rien à deviner.
+
+// LA MONTRE EST DÉBRANCHÉE DES STATISTIQUES depuis le 1er janvier 2027.
+// Trois semaines de relevés : 12 500 à 25 700 pas TOUS les jours suivis
+// depuis le 9 décembre, des nuits de 2 h 41 à 10 h 55. Le filtre des nuits ne suffit pas :
+// un total faux peut très bien tomber entre quatre et dix heures. Nour :
+// « si c'est toujours pas bon, enlève-le des statistiques ».
+// Cet interrupteur coupe tout à la source (revue, liens, mois, assistant,
+// rituel du soir, rappel hebdomadaire). Les relevés restent en base. Ne le
+// repasser à true qu'après avoir comparé une semaine entière au téléphone.
+const MONTRE_FIABLE = false;
+const AUCUNE_MESURE = {};
+
 const NUIT_MIN = 240, NUIT_MAX = 600;   // 4 h et 10 h
 const nuitFiable = (h) => {
   if (!h || h.sleepMin == null || !isFinite(h.sleepMin)) return false;
@@ -601,7 +613,8 @@ const sommeilH = (dk, health, body) => {
   const h = health?.[dk];
   if (nuitFiable(h)) return h.sleepMin / 60;
   const m = Number(body?.[dk]?.sleep);
-  return isFinite(m) && m > 0 ? m : null;
+  // Une nuit de 22,8 h a été saisie par erreur : au-delà de 14 h, on écarte.
+  return isFinite(m) && m > 0 && m <= 14 ? m : null;
 };
 // Heure de réveil ce matin-là, en heures décimales.
 const leverH = (dk, health, body) =>
@@ -2626,7 +2639,8 @@ export default function App() {
   // écrit JAMAIS — elle ne fait que les lire. C'est ce qui garantit qu'une
   // écriture de l'app ne peut pas effacer une nuit enregistrée par le
   // raccourci (useFS réécrit le document entier, sans fusion).
-  const [health] = useFS("health", {});
+  const [healthBrut] = useFS("health", {});
+  const health = MONTRE_FIABLE ? healthBrut : AUCUNE_MESURE;
   // Les moyennes hebdomadaires, posées à la main. Clé = le lundi.
   const [semaines, setSemaines] = useFS("semaines", {});
 
@@ -2640,7 +2654,7 @@ export default function App() {
   const [semOuverte, setSemOuverte] = useState(null);
   const [semEcartee, setSemEcartee] = useState(false);
   const semADemander = useMemo(
-    () => semaineADemander(semaines, todayStr()), [semaines]);
+    () => MONTRE_FIABLE ? semaineADemander(semaines, todayStr()) : null, [semaines]);
 
   // Data cutoff — everything before this date is treated as "no data".
   // Prevents false-negative stats on days the app wasn't being used.
@@ -5062,6 +5076,9 @@ function variablesQuotidiennes({ habits, completions, journal, workSess, finance
   };
   const ajoute = (id, label, unite, fmt, vals, extra = {}) => {
     const n = Object.keys(vals).length;
+    // Montre débranchée : ces mesures ne se rempliront plus, donc les
+    // annoncer « pas encore assez de jours » serait une promesse fausse.
+    if (n < LIENS_MIN_JOURS && extra.monde === "corps" && !MONTRE_FIABLE) return;
     if (n < LIENS_MIN_JOURS) { manquent.push({ id, label, n, pourquoi: "jours" }); return; }
     const arr = Object.values(vals);
     const niveaux = new Set(arr);
@@ -5475,7 +5492,7 @@ const MONDES_RECAP = [
   ["repere",   "La période"],
   ["conduite", "Ce que je fais"],
   ["ressenti", "Ce que je ressens"],
-  ["corps",    "Ce que mesure la montre"],
+  ["corps",    "Le corps"],
   ["argent",   "Argent"],
 ];
 
@@ -5737,7 +5754,7 @@ const CeQuiManque = ({ manquent }) => {
 const MONDES_LBL = [
   ["conduite", "Ce que je fais"],
   ["ressenti", "Ce que je ressens le soir"],
-  ["corps",    "Ce que mesure la montre"],
+  ["corps",    "Le corps"],
   ["argent",   "Argent"],
 ];
 
@@ -5994,7 +6011,7 @@ function LiensSection({ habits, completions, journal, workSess, finance, health,
             {nVars < 4
               ? <>Pas encore assez de mesures différentes pour croiser quoi que ce soit.
                   Il en faut au moins quatre qui bougent sur {LIENS_MIN_JOURS} jours :
-                  les notes du soir et les données de la montre sont les plus rentables.</>
+                  les notes du soir sont les plus rentables.</>
               : <>Aucun lien ne survit aux trois filtres pour l'instant. Ce n'est pas un bug :
                   c'est le résultat honnête sur {span} jours, dont {suivis} suivis. Plus de jours
                   suivis d'affilée, et des mesures qui varient vraiment, feront apparaître les vrais liens.</>}
@@ -6783,7 +6800,7 @@ function AnalyseTab({habits, completions, body, workSess, score, habitRateRange,
             <CompareMetric label="Score"         cur={stats.avg}          prev={prevStats.avg}          suffix="%"/>
             <CompareMetric label="Jours parfaits" cur={stats.perfectDays}  prev={prevStats.perfectDays}  suffix=""/>
             <CompareMetric label="Focus"          cur={Math.round(stats.workMin/60*10)/10}  prev={Math.round(prevStats.workMin/60*10)/10} suffix="h"/>
-            <CompareMetric label="Sommeil"        cur={stats.avgSleep}     prev={prevStats.avgSleep}     suffix="h"/>
+            {(stats.avgSleep !== "—" || prevStats.avgSleep !== "—") && <CompareMetric label="Sommeil"        cur={stats.avgSleep}     prev={prevStats.avgSleep}     suffix="h"/>}
           </div>
 
           {/* Per-category deltas */}
@@ -6926,9 +6943,9 @@ function AnalyseTab({habits, completions, body, workSess, score, habitRateRange,
           return [
             {l:"Focus",            v: hasFocus  ? fmtMin(stats.workMin) : "—",       c:C.gold,  icon:"clock",    tip:"Total des sessions de focus enregistrées sur la période."},
             {l:"Énergie moyenne",  v: hasEnergy ? `${stats.avgEnergy}/10` : "—",     c:C.gold,  icon:"activity", tip:"Moyenne de ton niveau d'énergie quotidien (échelle 0–10)."},
-            {l:"Sommeil moyen",    v: hasSleep  ? `${stats.avgSleep}h` : "—",        c:C.green, icon:"moon",     tip:"Moyenne des durées de sommeil enregistrées."},
+            {l:"Sommeil moyen",    v: hasSleep  ? `${stats.avgSleep}h` : "—",        c:C.green, icon:"moon",     tip:"Moyenne des durées de sommeil enregistrées.", cache: !hasSleep},
             {l:"Jours ≥ 90 %",     v: String(stats.perfectDays),                     c:C.green, icon:"target",   tip:"Nombre de jours où le score quotidien a atteint 90 % ou plus."},
-          ].map(m => (
+          ].filter(m => !m.cache).map(m => (
             <Card key={m.l} style={{padding:14,textAlign:"center"}} title={m.tip}>
               <Icon name={m.icon} size={14} color={m.c} style={{marginBottom:6}}/>
               <div style={{fontSize:22,fontWeight:800,color:m.v==="—"?C.text4:m.c,letterSpacing:-0.5}}>{m.v}</div>
@@ -7123,7 +7140,7 @@ function mockReply(msg, sc, bodyT, tasks, sportLog, habits, nuitH) {
     // nuit vient de la montre — au lieu d'envoyer Nour chercher un bouton
     // qu'il ne trouvera pas.
     const h = nuitH != null ? Math.round(nuitH * 10) / 10 : null;
-    if (!h) return "Pas de nuit mesurée pour ce jour. C'est le raccourci iOS qui envoie le sommeil à Growth : s'il n'a pas tourné, il n'y a rien à lire.";
+    if (!h) return "Je ne suis pas ton sommeil en ce moment, donc je n'ai pas de chiffre fiable à te donner.";
     if (h >= 7.5) return `**${h}h** de sommeil — parfait. Tu as le carburant pour performer.`;
     if (h >= 6) return `**${h}h** — acceptable mais pas optimal. Vise 7h30 min.`;
     return `**${h}h** — dette de sommeil. Couche-toi 30min plus tôt ce soir.`;
@@ -7468,7 +7485,7 @@ HABITUDES: ${habitList}
 SCORES 7J: ${lastN(7).map(d=>`${d.slice(5)}:${score(d).pct}%`).join(" ")}
 TÂCHES URGENTES: ${urgTasks.map(t=>t.title).join(", ")||"Aucune"}
 SPORT RÉCENT: ${recentSport||"Aucun"}
-OBJECTIFS 2026: ${(goals||[]).map(g=>`[${g.level}] ${g.title}`).join(" | ")||"Aucun"}
+OBJECTIFS ${anneeEnCours()}: ${(goals||[]).filter(g=>anneeObjectif(g)===anneeEnCours()).map(g=>`[${g.level}] ${g.title}${g.target?` ${g.current||0}/${g.target} ${g.metric||""}`:""}`).join(" | ")||"Pas encore définis"}
 
 Sois précis, basé sur les vraies données.`;
   },[score,activeDayKey,body,health,tasks,sportLog,profile,habits,goals]);
@@ -9624,12 +9641,14 @@ function MeHub({setSection, habits, goals, profile, workSess, finance}) {
   const focusMin = workSess.filter(s=>s.date===todayStr()).reduce((a,b)=>a+(b.duration||0),0);
   const txs = Array.isArray(finance) ? finance : [];
   const balance = txs.reduce((a,t) => a + (t.type==="income" ? +t.amount||0 : -(+t.amount||0)), 0);
+  const an = anneeEnCours();
+  const nAn = (goals||[]).filter(g => anneeObjectif(g) === an).length;
   const cards = [
     {id:"routines", icon:"rotate",    title:"Routines",  sub:`${habits.length} habitudes · ${habits.filter(h=>h.nn).length} NN`, color:C.green},
     {id:"focus",    icon:"clock",     title:"Focus",     sub:`${fmtMin(focusMin)||"0m"} aujourd'hui`, color:C.gold},
     {id:"finance",  icon:"briefcase", title:"Finance",   sub:txs.length?`${balance>=0?"+":""}${balance.toLocaleString("fr-FR")} € · ${txs.length} tx`:"Suivi argent", color:C.gold},
     {id:"profile",  icon:"user",      title:"Profil",    sub:profile.age?`${profile.age} ans · ${profile.weight||"?"}kg`:"À compléter", color:C.text2},
-    {id:"goals",    icon:"target",    title:"Objectifs 2026", sub:`${goals.length} objectif${goals.length>1?"s":""} définis`, color:C.gold},
+    {id:"goals",    icon:"target",    title:`Objectifs ${an}`, sub:nAn?`${nAn} objectif${nAn>1?"s":""} défini${nAn>1?"s":""}`:"À définir", color:C.gold},
     {id:"notifs",   icon:"alert",     title:"Notifications", sub:"Rappels du matin et du soir", color:C.gold},
     {id:"securite", icon:"shield",    title:"Sécurité",  sub:"Code d'accès et Face ID", color:C.text2},
   ];
@@ -10929,10 +10948,16 @@ function FinanceSection({back, finance, setFinance}) {
 const GOAL_LEVELS = [
   {id:"short", label:"Court terme", sub:"1-3 mois", color:C.green},
   {id:"mid",   label:"Moyen terme", sub:"3-12 mois", color:C.gold},
-  {id:"long",  label:"Long terme",  sub:"2026 entier", color:C.text2},
+  {id:"long",  label:"Long terme",  sub:"toute l'année", color:C.text2},
 ];
 
-function GoalCard({g, color, onEdit, onDelete, onProgress}) {
+// Un objectif appartient à une ANNÉE. Ceux d'avant 2027 ne portent pas le
+// champ : leur date de création le dit, donc rien à migrer. L'année
+// principale est celle du calendrier : en janvier 2028 la page tourne seule.
+const anneeObjectif = (g) => Number(g.annee) || Number(String(g.createdAt || "").slice(0, 4)) || 2026;
+const anneeEnCours = () => Number(todayStr().slice(0, 4));
+
+function GoalCard({g, color, onEdit, onDelete, onProgress, onReprendre}) {
   const t = parseFloat(g.target) || 0;
   const cu = parseFloat(g.current) || 0;
   const pct = t ? Math.min(Math.round((cu/t)*100), 100) : 0;
@@ -11004,6 +11029,13 @@ function GoalCard({g, color, onEdit, onDelete, onProgress}) {
         </>
       )}
       {g.dueDate && <div style={{fontSize:11,color:C.text4,marginTop:8,display:"inline-flex",alignItems:"center",gap:4}}><Icon name="calendar" size={11}/> {fmtShort(g.dueDate)}</div>}
+      {onReprendre && (
+        <button onClick={onReprendre} style={{
+          display:"flex",alignItems:"center",gap:6,minHeight:36,marginTop:6,padding:0,
+          background:"none",border:"none",cursor:"pointer",fontFamily:FONT,
+          fontSize:13,fontWeight:600,color:C.gold,
+        }}><Icon name="rotate" size={13}/> Reprendre en {anneeEnCours()}</button>
+      )}
     </Card>
   );
 }
@@ -11012,38 +11044,42 @@ function GoalsSection({back, goals, setGoals}) {
   const [form, setForm] = useState(null);
   const empty = {title:"",why:"",metric:"",target:"",current:"0",level:"short",dueDate:""};
   const [d, setD] = useState(empty);
+  const annee = anneeEnCours();
 
   const save = () => {
     if (!d.title.trim()) return;
     if (d.id) setGoals(p => p.map(g => g.id===d.id ? d : g));
-    else setGoals(p => [...(p||[]), {...d, id:Date.now().toString(), createdAt:todayStr()}]);
+    else setGoals(p => [...(p||[]), {...d, annee, id:Date.now().toString(), createdAt:todayStr()}]);
     setForm(null); setD(empty);
   };
 
-  const grouped = GOAL_LEVELS.map(lv => ({...lv, items: goals.filter(g => g.level === lv.id)}));
+  const deLAnnee = goals.filter(g => anneeObjectif(g) >= annee);
+  const grouped = GOAL_LEVELS.map(lv => ({...lv, items: deLAnnee.filter(g => g.level === lv.id)}));
+  // Les années passées restent visibles sous l'année en cours, la plus
+  // récente d'abord.
+  const passees = [...new Set(goals.map(anneeObjectif))].filter(a => a < annee).sort((a, b) => b - a);
+  const ouvrir = (level) => { setD({...empty, level}); setForm("new"); };
+  // Reprendre COPIE l'objectif : l'année passée garde son résultat. La fiche
+  // s'ouvre avant d'enregistrer, pour ajuster la cible ; l'ancienne échéance
+  // est retirée puisqu'elle est dépassée.
+  const reprendre = (g) => {
+    setD({...empty, title:g.title||"", why:g.why||"", metric:g.metric||"", target:g.target||"",
+          current:g.current||"0", level:g.level||"short"});
+    setForm("new");
+  };
+  const carte = (g, color, extra = {}) => (
+    <GoalCard key={g.id} g={g} color={color} {...extra}
+      onEdit={()=>{setD({...g});setForm("edit");}}
+      onDelete={()=>setGoals(p=>p.filter(x=>x.id!==g.id))}
+      onProgress={(v)=>setGoals(p=>p.map(x=>x.id===g.id?{...x,current:String(v)}:x))}/>
+  );
 
   return (
     <div style={{display:"flex",flexDirection:"column",gap:14,animation:"fadeIn .3s"}}>
       <div style={{display:"flex",justifyContent:"space-between",alignItems:"center",gap:10}}>
-        <BackBtn back={back} title="Objectifs 2026"/>
-        <Btn onClick={()=>{setD(empty);setForm("new");}}><Icon name="plus" size={14}/> Objectif</Btn>
+        <BackBtn back={back} title={`Objectifs ${annee}`}/>
+        <Btn onClick={()=>ouvrir("short")}><Icon name="plus" size={14}/> Objectif</Btn>
       </div>
-
-      {goals.length === 0 && (
-        <Card style={{padding:20,background:`linear-gradient(135deg, ${C.gold}0a, transparent)`,border:`1px solid ${C.gold}25`}}>
-          <div style={{fontSize:15,fontWeight:700,color:C.gold,marginBottom:8,display:"inline-flex",alignItems:"center",gap:8,letterSpacing:-0.3}}>
-            <Icon name="target" size={16}/> Définis tes objectifs 2026
-          </div>
-          <div style={{fontSize:13,color:C.text2,lineHeight:1.6}}>
-            Structure ta progression sur 3 horizons temporels.
-          </div>
-          <ul style={{margin:"10px 0 0",paddingLeft:18,fontSize:12,color:C.text3,lineHeight:1.7}}>
-            <li><b style={{color:C.green}}>Court terme</b> : actions concrètes sur 1-3 mois</li>
-            <li><b style={{color:C.gold}}>Moyen terme</b> : jalons importants 3-12 mois</li>
-            <li><b style={{color:C.text2}}>Long terme</b> : vision 2026 entière</li>
-          </ul>
-        </Card>
-      )}
 
       {grouped.map(lv => (
         <div key={lv.id}>
@@ -11054,19 +11090,33 @@ function GoalsSection({back, goals, setGoals}) {
             <div style={{fontSize:11,color:C.text4,marginLeft:"auto",fontWeight:500}}>{lv.items.length}</div>
           </div>
           {lv.items.length === 0 ? (
-            <Card style={{padding:"12px 14px",fontSize:12,color:C.text4,textAlign:"center",background:C.card2}}>Aucun objectif</Card>
+            <button onClick={()=>ouvrir(lv.id)} style={{
+              width:"100%",minHeight:48,borderRadius:R.md,cursor:"pointer",fontFamily:FONT,
+              background:"transparent",border:`1px dashed ${C.border2}`,color:C.text3,
+              fontSize:13,fontWeight:600,display:"flex",alignItems:"center",justifyContent:"center",gap:7,
+            }}><Icon name="plus" size={13}/> Ajouter un objectif</button>
           ) : (
             <div style={{display:"flex",flexDirection:"column",gap:8}}>
-              {lv.items.map(g => (
-                <GoalCard key={g.id} g={g} color={lv.color}
-                  onEdit={()=>{setD({...g});setForm("edit");}}
-                  onDelete={()=>setGoals(p=>p.filter(x=>x.id!==g.id))}
-                  onProgress={(v)=>setGoals(p=>p.map(x=>x.id===g.id?{...x,current:String(v)}:x))}/>
-              ))}
+              {lv.items.map(g => carte(g, lv.color))}
             </div>
           )}
         </div>
       ))}
+
+      {passees.map(a => {
+        const liste = GOAL_LEVELS.flatMap(lv => goals.filter(g => anneeObjectif(g) === a && g.level === lv.id));
+        return (
+          <section key={a} style={{marginTop:18,paddingTop:20,borderTop:`1px solid ${C.border}`}}>
+            <div style={{display:"flex",alignItems:"baseline",gap:8,marginBottom:12,padding:"0 4px"}}>
+              <h2 style={{margin:0,fontSize:18,fontWeight:700,color:C.text2,letterSpacing:-0.3}}>{a}</h2>
+              <span style={{fontSize:12,color:C.text4,fontWeight:500}}>{liste.length} objectif{liste.length>1?"s":""}</span>
+            </div>
+            <div style={{display:"flex",flexDirection:"column",gap:8}}>
+              {liste.map(g => carte(g, C.text2, {onReprendre:()=>reprendre(g)}))}
+            </div>
+          </section>
+        );
+      })}
 
       {form && (
         <Modal title={d.id?"Modifier l'objectif":"Nouvel objectif"} onClose={()=>setForm(null)} wide>

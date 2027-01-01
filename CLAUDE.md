@@ -558,6 +558,32 @@ récemment modifiée.
 Le champ `description` des anciennes notes n'est plus proposé à la saisie
 mais reste affiché s'il existe : rien n'est migré, rien n'est perdu.
 
+## Les objectifs ont une année (1er janvier 2027)
+
+Nour : « remplacer la page 2026 des objectifs, la laisser toujours visible,
+mais mettre 2027 principal ». L'année principale est celle du calendrier
+(`anneeEnCours`), les années passées restent affichées dessous : en janvier
+2028 la page tourne seule.
+
+- Un objectif porte `annee`. Ceux d'avant 2027 ne l'ont pas :
+  `anneeObjectif` la lit dans `createdAt`. Rien n'a été migré.
+- **« Reprendre en 2027 » COPIE**, ne déplace pas : 2026 garde son résultat.
+  La fiche s'ouvre avant d'enregistrer, sans l'ancienne échéance.
+- L'assistant ne reçoit que les objectifs de l'année en cours.
+
+## La montre est débranchée des statistiques (1er janvier 2027)
+
+Nour : « si c'est toujours pas bon, enlève-le des statistiques ». Relevés du
+9 au 31 décembre 2026 : 12 500 à 25 700 pas chaque jour reçu, nuits de 2 h 41
+à 10 h 55. `MONTRE_FIABLE = false` (`src/App.jsx`) coupe tout à la source :
+revue, liens, mois, assistant, rituel du soir, et le bandeau hebdomadaire
+« note ton sommeil et tes pas » (jamais rempli, même source).
+
+- **Rien n'est effacé** : `/api/health` continue d'écrire dans `health`.
+- Les 48 nuits saisies à la main (avril à septembre 2026) comptent toujours.
+- Ne remettre à `true` qu'après avoir comparé une semaine entière au téléphone.
+  Les sections plus bas qui décrivent la montre valent pour ce jour-là.
+
 ## Ce qui se dit à l'écran, et ce qui n'a rien à y faire
 
 Règle de Nour, le 7 décembre 2026 : **l'application doit se lire comme si
